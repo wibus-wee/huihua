@@ -423,9 +423,11 @@ async function main(): Promise<void> {
     const report = { provider: 'claude', auditedSessions: stores.length, auditedRecords: progress.auditedRecords, sessionId, records: session.records.length, events: session.events.length, unknown, structured, diagnostics: session.diagnostics, fieldPaths, groupedFieldPaths, subagents, inventory: stores.map(store => ({ path: store.path, id: store.id, parentSessionId: store.parentSessionId, companion: store.companion?.path, records: store.rows.length + (store.companion === undefined ? 0 : 1) })) }
     await writeFile(output, `${JSON.stringify(report, null, 2)}\n`)
     stage = 'baseline'
-    const baseline = JSON.parse(await readFile(new URL('./baselines/claude.json', import.meta.url), 'utf8')) as DriftSummary
+    const baselineName = process.env.COMPAT_LANE === 'latest' ? 'claude-latest' : 'claude'
+    const childBaselineName = process.env.COMPAT_LANE === 'latest' ? 'claude-subagents-latest' : 'claude-subagents'
+    const baseline = JSON.parse(await readFile(new URL(`./baselines/${baselineName}.json`, import.meta.url), 'utf8')) as DriftSummary
     assertNoProducerDrift(report, baseline)
-    const childBaseline = JSON.parse(await readFile(new URL('./baselines/claude-subagents.json', import.meta.url), 'utf8')) as DriftSummary
+    const childBaseline = JSON.parse(await readFile(new URL(`./baselines/${childBaselineName}.json`, import.meta.url), 'utf8')) as DriftSummary
     assertNoProducerDrift(subagents, childBaseline)
     assertSimulatorRequests(ledger, [firstPrompt, toolText, 'HUIHUA_PRODUCER_RESUME', secondPrompt, 'HUIHUA_SUBAGENT_PARENT', subagentJourney[0]!.prompt, subagentJourney[0]!.reply, subagentJourney[1]!.prompt, subagentJourney[1]!.reply].map(marker => ({ path: '/v1/messages', marker })))
     await simulator.assertExhausted()
