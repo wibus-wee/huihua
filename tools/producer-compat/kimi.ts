@@ -206,7 +206,7 @@ async function main(): Promise<void> {
     summary.fieldPaths = normalizeKimiWorkspacePaths(summary.fieldPaths)
     if (summary.groupedFieldPaths)
       summary.groupedFieldPaths = normalizeKimiWorkspacePaths(summary.groupedFieldPaths)
-    await assertNativeBaseline(process.env.COMPAT_LANE === 'latest' ? 'kimi-latest' : 'kimi', summary, root, progress)
+    await assertNativeBaseline('kimi', summary, root, progress)
     progress.stage = 'passed'
   }
   catch (error) {
