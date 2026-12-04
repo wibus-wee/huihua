@@ -737,5 +737,11 @@
     "PartialParse",
     "PartialParse",
     "PartialParse"
+  ],
+  "optionalFieldPaths": [
+    "$.toolUseResult.adviceNotes:array"
+  ],
+  "optionalGroupedFieldPaths": [
+    "\"user\":$.toolUseResult.adviceNotes:array"
   ]
 }

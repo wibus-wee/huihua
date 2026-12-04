@@ -167,3 +167,8 @@ exercised 0.173.0.
 Compared with 0.172.0, the capture omits response-item MCP attribution and model search state, and the collaboration-mode object on turn context.
 Absence does not establish a replacement mode.
 Keep this complete shape separate from pinned and previously reviewed variants.
+
+[Run 47251968873](https://github.com/wibus-wee/huihua/actions/runs/47251968873)
+recorded `payload.model: "gpt-5.4"` on all three `token_usage_record` rows from 0.174.0.
+The existing reader attributes these usage facts to the explicit record model rather than the turn context.
+This capture also has one `thread_settings_applied` notification instead of two and nine corresponding unknown-record diagnostics in total.

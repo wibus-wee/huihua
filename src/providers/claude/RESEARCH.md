@@ -373,3 +373,10 @@ exercised 2.1.335.
 Both parent and child transcripts add `toolResultScreened` (boolean) and `turnPromptId` (string) on user records.
 The same paths occur in run 46774606878.
 Preserve these as native evidence; neither field changes message content.
+
+[Run 47251968873](https://github.com/wibus-wee/huihua/actions/runs/47251968873)
+recorded empty `toolUseResult.adviceNotes` arrays on two user rows in the
+2.1.336 child transcripts.
+Allow that array in the child baseline only;
+no element shape or message content was observed.
+The parent shape did not change.

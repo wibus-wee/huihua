@@ -1047,3 +1047,7 @@ Two incidents needed more than a baseline review:
 For Qwen #151, npm timed out fetching from the registry during simulator setup, before the producer or reader ran.
 A fresh install and first-turn/resume run of pinned Qwen Code 0.25.0 against the pinned simulator passed the unchanged native oracle and baseline (one session, eight records).
 This incident does not warrant changing the reader, producer pin or baseline.
+
+A [fresh 32-lane matrix](https://github.com/wibus-wee/huihua/actions/runs/47251968873) on December 4 passed all pinned journeys, including Qwen.
+Four newer latest captures required follow-up review: Claude child advice notes, Codex model attribution on usage records, Hermes session metadata and the Kimi tool catalog.
+See the corresponding provider research notes for the accepted paths and record associations.

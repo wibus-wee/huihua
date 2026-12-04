@@ -102,3 +102,16 @@ The scenario oracle now uses those native parts when projections are absent, wit
 The latest-only baseline records five observed new typed paths (`block`, `startedAt`, `durationMs`, `min_protocol_version`, and `trigger`) and the observed absence of projection, turn-start/end, and request records.
 This is evidence from one synthetic two-turn journey, not a claim that all Kimi versions or scenarios have changed.
 The pinned baseline is unchanged; unknown records and unreviewed fields continue to be checked.
+
+## Kimi Code 2.9.0: settled tool catalog
+
+[Run 47251968873](https://github.com/wibus-wee/huihua/actions/runs/47251968873), artifact `synthetic-kimi-compatibility-latest` (15803165996), captured one state record and 33 wire records across the first and resumed turns.
+The main agent's `tools.settled` record lists 25 available tools and their parameter schemas.
+It describes availability, not execution.
+Two `changeNotifier.snapshot` records include a string `agentsMdHash`.
+
+Keep all three records as unknown evidence with `PartialParse`, not tool calls or messages.
+The latest baseline requires the 351 added record-specific field/type paths; 350 belong to the catalog and one to the snapshot.
+No existing path disappeared.
+The native reply oracle still finds both assistant replies in order, and the complete capture has 14 `PartialParse` diagnostics.
+No pinned contract or reader mapping changes.

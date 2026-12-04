@@ -147,3 +147,10 @@ origin fields can be populated while end and title fields remain null.
 These are native session metadata, not additional messages.
 The latest lane
 checks their typed paths independently of the pinned producer.
+
+[Run 47251968873](https://github.com/wibus-wee/huihua/actions/runs/47251968873)
+captured five rows at `1bcc0459`.
+The only new typed path was `project_id: null`
+on the `state` row; the previous capture omitted the column.
+The latest baseline
+accepts absence or null on that row, not another type or a new message field.
