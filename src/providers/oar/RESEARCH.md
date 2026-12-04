@@ -86,3 +86,23 @@ and numeric `1h` leaf at the projected frame-event path; other types and paths
 still require review.
 This text-only journey does not establish tool or resume
 compatibility.
+
+### December 3 latest-lane review (#143)
+
+The [latest capture](https://github.com/wibus-wee/huihua/actions/runs/47040554790)
+from OAR 0.143.0 has the same native field/type inventory as the three preceding
+captures (0.141.2, 0.141.3 and 0.142.0).
+The prompt carries `admission: "native"`;
+the frame carries `responseTo`, native `disposition: "started"`, and the projected
+`turn_active.inputId` matches the prompt input ID.
+Preserve these associations
+in the native records and active-turn payload; they are not extra messages.
+Native usage carries `cost.totalFromProvider`; projected usage retains the TTL
+breakdown.
+The older native content `index` is absent in this journey.
+
+All four 19-record captures passed native-oracle replay with the latest baseline,
+including assistant text, usage and active-turn record associations.
+Nine raw-only
+frames still produce nine `PartialParse` diagnostics.
+This is a single text turn.

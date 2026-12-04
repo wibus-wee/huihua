@@ -24,6 +24,17 @@ export function grokTitleRequests(version: string | undefined, prompt: string): 
   ]
 }
 
+// On resume the dashboard and title refresh race. Only these final two
+// metadata calls may trade places; validate the entire ledger in either case.
+export function assertGrokRequests(ledger: Record<string, unknown>, plan: Parameters<typeof assertSimulatorRequests>[1]): void {
+  try {
+    assertSimulatorRequests(ledger, plan)
+  }
+  catch {
+    assertSimulatorRequests(ledger, [...plan.slice(0, -2), ...plan.slice(-2).reverse()])
+  }
+}
+
 export function openCodeConfig(base: string) {
   // Override inherited catalog deprecation for this simulator-only model.
   return { model: 'anthropic/claude-sonnet-4-5', small_model: 'anthropic/claude-sonnet-4-5', provider: { anthropic: { models: { 'claude-sonnet-4-5': { name: 'Synthetic compatibility model', status: 'active', limit: { context: 200000, output: 1024 } } }, options: { baseURL: `${base}/v1`, apiKey: 'synthetic-test-key' } } }, permission: { '*': 'deny' }, share: 'disabled', autoupdate: false }
@@ -173,11 +184,11 @@ supports_backend_search = false
       if (provider === 'grok') {
         const summary = 'ultra-short dashboard line'
         requestPlan.push({ path: '/v1/chat/completions', marker: prompt, bodyIncludes: summary })
-        await json(`${control}/enqueue`, { provider: 'openai', exchanges: [metadataFailure(`${label}-summary`, '/v1/chat/completions', prompt, summary)] })
+        await json(`${control}/enqueue`, { provider: 'openai', exchanges: [metadataFailure(`${label}-summary`, '/v1/chat/completions', prompt, index ? undefined : summary)] })
         if (index) {
           const refresh = 'Generate a session title for the conversation above'
           requestPlan.push({ path: '/v1/chat/completions', marker: prompt, bodyIncludes: refresh })
-          await json(`${control}/enqueue`, { provider: 'openai', exchanges: [metadataFailure(`${label}-title-refresh`, '/v1/chat/completions', prompt, refresh)] })
+          await json(`${control}/enqueue`, { provider: 'openai', exchanges: [metadataFailure(`${label}-title-refresh`, '/v1/chat/completions', prompt, undefined)] })
         }
       }
       const continuation = !index || provider === 'openclaw' ? [] : ['deepseek', 'droid'].includes(provider) ? ['--session-id', resumeId!] : provider === 'fx' ? ['--resume', 'last'] : ['--continue']
@@ -201,7 +212,10 @@ supports_backend_search = false
     const ledger = await json(`${control}/requests`)
     await writeFile(join(root, 'ledger.json'), JSON.stringify(ledger, null, 2))
     progress.stage = 'producer-requests'
-    assertSimulatorRequests(ledger, requestPlan)
+    if (provider === 'grok')
+      assertGrokRequests(ledger, requestPlan)
+    else
+      assertSimulatorRequests(ledger, requestPlan)
     await simulator.assertExhausted()
     await auditNativeStore(provider, home, root, progress)
     if (provider === 'fx') {
@@ -364,8 +378,8 @@ async function runFxCompaction(binary: string, env: NodeJS.ProcessEnv, home: str
 function objectIsCheckpoint(row: Record<string, unknown>): boolean {
   return row.event !== null && typeof row.event === 'object' && 'context_checkpoint' in row.event
 }
-function metadataFailure(label: string, path: string, marker: string, purpose: string) {
-  return { label, request: { method: 'POST', path, bodyTextIncludes: [marker, purpose] }, response: { kind: 'json', status: 400, body: { error: { type: 'invalid_request_error', message: 'Synthetic metadata service unavailable' } } } }
+function metadataFailure(label: string, path: string, marker: string, purpose: string | undefined) {
+  return { label, request: { method: 'POST', path, bodyTextIncludes: purpose === undefined ? [marker] : [marker, purpose] }, response: { kind: 'json', status: 400, body: { error: { type: 'invalid_request_error', message: 'Synthetic metadata service unavailable' } } } }
 }
 function standardAnthropic(response: ReturnType<typeof exchange>): void {
   // The template is the beta profile;

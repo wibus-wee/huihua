@@ -1,7 +1,5 @@
 {
-  "unknown": {
-    "recovery": 2
-  },
+  "unknown": {},
   "structured": 0,
   "fieldPaths": [
     "$.blobs:array",
@@ -324,8 +322,5 @@
     "[\"user\",null,\"\",null,null,null,null,null]:$.v:number",
     "[\"user\",null,\"\",null,null,null,null,null]:$:object"
   ],
-  "diagnosticCodes": [
-    "PartialParse",
-    "PartialParse"
-  ]
+  "diagnosticCodes": []
 }

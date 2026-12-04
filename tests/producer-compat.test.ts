@@ -13,7 +13,7 @@ import { activeProviders, manifest, selectProviders } from '../tools/producer-co
 import { assertDiscovery, assertNativeRead, assertSubagentScenario, inventoryNativeStores } from '../tools/producer-compat/claude.ts'
 import { assertCodexBaseline, assertCodexRead, assertCodexScenario } from '../tools/producer-compat/codex.ts'
 import { assertKimiFacts, assertKimiReplies, normalizeKimiWorkspacePaths } from '../tools/producer-compat/kimi.ts'
-import { grokTitleRequests, run as runProducer } from '../tools/producer-compat/live.ts'
+import { assertGrokRequests, grokTitleRequests, run as runProducer } from '../tools/producer-compat/live.ts'
 import { assertFxCancellation, assertFxToolJourney, inventoryStore, nativeDriftSummary } from '../tools/producer-compat/native.ts'
 import { laneResult, renderCompatibilitySummary, renderDailyReport } from '../tools/producer-compat/report.ts'
 import type { DriftSummary } from '../tools/producer-compat/runtime.ts'
@@ -1563,4 +1563,12 @@ await test('November 9 producer failures retain stdout diagnostics and both outp
   await assert.rejects(runProducer(process.execPath, ['-e', 'process.stdout.write("Scenario FIRST-title mismatch"); process.exitCode = 2'], {}, root, path), /Producer exited 2: .*Scenario FIRST-title mismatch/)
   assert.equal(await readFile(`${path}.stdout`, 'utf8'), 'Scenario FIRST-title mismatch')
   assert.equal(await readFile(`${path}.stderr`, 'utf8'), '')
+})
+
+void test('Grok accepts either resume metadata order but rejects a repeated purpose', () => {
+  const path = '/v1/chat/completions'
+  const plan = ['summary', 'refresh'].map(bodyIncludes => ({ path, marker: 'resume', bodyIncludes }))
+  const request = (purpose: string) => ({ path, method: 'POST', body: { stream: true, prompt: `resume ${purpose}` } })
+  assertGrokRequests({ requests: [request('refresh'), request('summary')] }, plan)
+  assert.throws(() => assertGrokRequests({ requests: [request('summary'), request('summary')] }, plan), /missing purpose/)
 })

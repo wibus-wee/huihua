@@ -87,8 +87,14 @@ export async function policy(): Promise<void> {
   for (const provider of activeProviders) {
     const checks: readonly string[] = provider.checks
     assert(checks.includes('baseline'), `${provider.id} must detect native field drift`)
-    const baseline = JSON.parse(await readFile(`tools/producer-compat/baselines/${provider.id}.json`, 'utf8')) as { fieldPaths?: string[], groupedFieldPaths?: string[] }
-    assert((baseline.fieldPaths?.length ?? 0) > 0 && (baseline.groupedFieldPaths?.length ?? 0) > 0, `${provider.id} must have independently observed native fields`)
+    const paths = provider.paths.files
+    assert(paths.includes(`tools/producer-compat/baselines/${provider.id}.json`))
+    const latest = `tools/producer-compat/baselines/${provider.id}-latest.json`
+    assert(paths.includes(latest), `${latest} must select the ${provider.id} lane`)
+    for (const path of paths.filter(path => path.includes('/baselines/'))) {
+      const baseline = JSON.parse(await readFile(path, 'utf8')) as { fieldPaths?: string[], groupedFieldPaths?: string[] }
+      assert((baseline.fieldPaths?.length ?? 0) > 0 && (baseline.groupedFieldPaths?.length ?? 0) > 0, `${path} must have independently observed native fields`)
+    }
   }
   assert.equal(manifest.selection.fallback, 'all')
   assert(producerWorkflow.includes('has_providers'))
@@ -106,7 +112,7 @@ export async function policy(): Promise<void> {
   const simulatorRuntime = await readFile('tools/producer-compat/runtime.ts', 'utf8')
   assert(nativeAudit.includes('await assertNativeBaseline(provider,'), 'shared native lanes must execute their reviewed field baseline')
   assert(kimiAudit.includes('await assertNativeBaseline(\'kimi\','), 'Kimi must execute the reviewed baseline for each lane')
-  assert(simulatorRuntime.includes('process.env.COMPAT_LANE === \'latest\' ? ' + '`' + '$' + '{baseName}-latest` : baseName'), 'shared native lanes must select an isolated latest baseline')
+  assert(simulatorRuntime.includes('process.env.COMPAT_LANE === \'latest\' ? ' + '`' + '$' + '{provider}-latest` : baseName'), 'shared native lanes must select an isolated latest baseline')
   assert(!/from ['"][^'"]*src\/(?:shared|providers|ingest)\//.test(nativeAudit))
   assert(nativeAudit.includes('from \'node:sqlite\''))
   assert(simulatorRuntime.includes('port, autoRespond: false'), 'producer listener must reject unplanned model requests')

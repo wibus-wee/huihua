@@ -157,7 +157,7 @@ export async function assertNativeBaseline(provider: string, summary: ReturnType
   progress.stage = 'baseline'
   await writeFile(join(root, 'drift-report.json'), JSON.stringify(summary, null, 2))
   const baseName = provider === 'fx' && summary.fieldPaths.includes('$.v:number') ? 'fx-v2' : provider
-  const baselineName = process.env.COMPAT_LANE === 'latest' ? `${baseName}-latest` : baseName
+  const baselineName = process.env.COMPAT_LANE === 'latest' ? `${provider}-latest` : baseName
   const baseline = JSON.parse(await readFile(new URL(`./baselines/${baselineName}.json`, import.meta.url), 'utf8')) as ReturnType<typeof nativeReadSummary>
   assertNoProducerDrift(summary, baseline)
   const diagnostics = [...baseline.diagnosticCodes]

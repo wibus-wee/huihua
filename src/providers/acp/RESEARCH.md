@@ -66,3 +66,14 @@ notification remain accepted; wrong types, other methods and extra occurrences s
 No third-party interpretation is used.
 The capture exercises one turn, not resume or tool calls.
 See [validation and provenance](../../../docs/producer-compatibility.md#november-9-compatibility-review).
+
+## December 3 latest baseline
+
+The `synthetic-acp-compatibility-latest` captures from runs 46272318934, 46468809085, 46774606878 and [47040554790](https://github.com/wibus-wee/huihua/actions/runs/47040554790) cover Qwen Code 0.29.0, 0.29.1 and 0.29.3.
+All four drift reports are byte-identical.
+The 13-record exchange includes generated UI and model metadata on the session response.
+The last-user-prompt notification remains one unknown record with one `PartialParse`; it is not another user message.
+
+The failure was a missing latest-lane baseline, not a reader mismatch.
+The latest baseline requires the observed field types and record groupings without importing the pinned lane’s optional paths.
+No reader or pinned baseline changed.

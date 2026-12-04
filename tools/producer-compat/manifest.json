@@ -46,7 +46,8 @@
         ],
         "files": [
           "tools/producer-compat/acp.ts",
-          "tools/producer-compat/baselines/acp.json"
+          "tools/producer-compat/baselines/acp.json",
+          "tools/producer-compat/baselines/acp-latest.json"
         ]
       }
     },
@@ -110,7 +111,9 @@
         "files": [
           "tools/producer-compat/claude.ts",
           "tools/producer-compat/baselines/claude.json",
-          "tools/producer-compat/baselines/claude-subagents.json"
+          "tools/producer-compat/baselines/claude-latest.json",
+          "tools/producer-compat/baselines/claude-subagents.json",
+          "tools/producer-compat/baselines/claude-subagents-latest.json"
         ]
       }
     },
@@ -151,7 +154,8 @@
         ],
         "files": [
           "tools/producer-compat/cline.ts",
-          "tools/producer-compat/baselines/cline.json"
+          "tools/producer-compat/baselines/cline.json",
+          "tools/producer-compat/baselines/cline-latest.json"
         ]
       }
     },
@@ -189,7 +193,8 @@
         ],
         "files": [
           "tools/producer-compat/codex.ts",
-          "tools/producer-compat/baselines/codex.json"
+          "tools/producer-compat/baselines/codex.json",
+          "tools/producer-compat/baselines/codex-latest.json"
         ]
       }
     },
@@ -229,7 +234,8 @@
         ],
         "files": [
           "tools/producer-compat/copilot.ts",
-          "tools/producer-compat/baselines/copilot.json"
+          "tools/producer-compat/baselines/copilot.json",
+          "tools/producer-compat/baselines/copilot-latest.json"
         ]
       }
     },
@@ -292,7 +298,8 @@
         ],
         "files": [
           "tools/producer-compat/deepseek.ts",
-          "tools/producer-compat/baselines/deepseek.json"
+          "tools/producer-compat/baselines/deepseek.json",
+          "tools/producer-compat/baselines/deepseek-latest.json"
         ]
       }
     },
@@ -355,7 +362,8 @@
         ],
         "files": [
           "tools/producer-compat/droid.ts",
-          "tools/producer-compat/baselines/droid.json"
+          "tools/producer-compat/baselines/droid.json",
+          "tools/producer-compat/baselines/droid-latest.json"
         ]
       }
     },
@@ -397,6 +405,7 @@
         ],
         "files": [
           "tools/producer-compat/baselines/fx.json",
+          "tools/producer-compat/baselines/fx-latest.json",
           "tools/producer-compat/baselines/fx-v2.json"
         ]
       }
@@ -439,7 +448,8 @@
         ],
         "files": [
           "tools/producer-compat/grok.ts",
-          "tools/producer-compat/baselines/grok.json"
+          "tools/producer-compat/baselines/grok.json",
+          "tools/producer-compat/baselines/grok-latest.json"
         ]
       }
     },
@@ -480,7 +490,8 @@
         ],
         "files": [
           "tools/producer-compat/hermes.ts",
-          "tools/producer-compat/baselines/hermes.json"
+          "tools/producer-compat/baselines/hermes.json",
+          "tools/producer-compat/baselines/hermes-latest.json"
         ]
       }
     },
@@ -519,7 +530,8 @@
         ],
         "files": [
           "tools/producer-compat/kimi.ts",
-          "tools/producer-compat/baselines/kimi.json"
+          "tools/producer-compat/baselines/kimi.json",
+          "tools/producer-compat/baselines/kimi-latest.json"
         ]
       }
     },
@@ -582,7 +594,8 @@
         ],
         "files": [
           "tools/producer-compat/oar.ts",
-          "tools/producer-compat/baselines/oar.json"
+          "tools/producer-compat/baselines/oar.json",
+          "tools/producer-compat/baselines/oar-latest.json"
         ]
       }
     },
@@ -622,7 +635,8 @@
         ],
         "files": [
           "tools/producer-compat/openclaw.ts",
-          "tools/producer-compat/baselines/openclaw.json"
+          "tools/producer-compat/baselines/openclaw.json",
+          "tools/producer-compat/baselines/openclaw-latest.json"
         ]
       }
     },
@@ -662,7 +676,8 @@
         ],
         "files": [
           "tools/producer-compat/opencode.ts",
-          "tools/producer-compat/baselines/opencode.json"
+          "tools/producer-compat/baselines/opencode.json",
+          "tools/producer-compat/baselines/opencode-latest.json"
         ]
       }
     },
@@ -702,7 +717,8 @@
         ],
         "files": [
           "tools/producer-compat/pi.ts",
-          "tools/producer-compat/baselines/pi.json"
+          "tools/producer-compat/baselines/pi.json",
+          "tools/producer-compat/baselines/pi-latest.json"
         ]
       }
     },
@@ -742,7 +758,8 @@
         ],
         "files": [
           "tools/producer-compat/qwen.ts",
-          "tools/producer-compat/baselines/qwen.json"
+          "tools/producer-compat/baselines/qwen.json",
+          "tools/producer-compat/baselines/qwen-latest.json"
         ]
       }
     }

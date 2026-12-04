@@ -93,3 +93,15 @@ The original pinned field arrays remain unchanged; only exact reviewed optional 
 
 - `synthetic-grok-compatibility-latest` (artifact 14634862777): SHA-256 `c443247ab48951943dd3d0cd9ff129238b3aeaac9b1b2148dc4a423388d9a632`.
 - `synthetic-grok-compatibility-pinned` (artifact 14633994784): SHA-256 `4fc3fa79abda144c868fcc91983a640f3b99377a5293d5690098c292e86b69fc`.
+
+### Resumed metadata request order
+
+In [run 46272318934](https://github.com/wibus-wee/huihua/actions/runs/46272318934),
+1.0.92 requested the title refresh before the dashboard summary on resume.
+Both calls were present; their order, not the model protocol, failed the audit.
+The simulator returns the same synthetic failure to either call and verifies
+both distinct purposes after the turn.
+All other requests remain ordered.
+[Run 47040554790](https://github.com/wibus-wee/huihua/actions/runs/47040554790)
+recorded eight native rows with 1.0.100, including numeric `timestamp_us`.
+The latest baseline retains the three existing partial-parse diagnostics.

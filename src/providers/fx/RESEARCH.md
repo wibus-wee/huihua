@@ -170,3 +170,15 @@ The `fx-v2` baseline returns to zero tolerated unknown records and diagnostics;
 capture paths absent from the small fixture are optional.
 No public primitive or
 dependency changes.
+
+## 0.0.18 recovery items
+
+[Run 47040554790](https://github.com/wibus-wee/huihua/actions/runs/47040554790)
+captured two `recovery` items in the 28-row v2 journal: a string `data.record`
+with a top-level blob reference, then a null `data.record`.
+Both are system
+evidence, not tool results or conversation turns.
+Preserve the payload without
+decoding it or following the blob.
+The v2 latest baseline requires both typed
+paths and allows no unknown records or diagnostics.

@@ -159,3 +159,11 @@ The reader already preserves the
 complete native record.
 Accept only this optional string at the response-item
 path; do not infer a message, model selection or search action from it.
+
+### Latest synthetic capture: 0.173.0
+
+[Run 47040554790](https://github.com/wibus-wee/huihua/actions/runs/47040554790)
+exercised 0.173.0.
+Compared with 0.172.0, the capture omits response-item MCP attribution and model search state, and the collaboration-mode object on turn context.
+Absence does not establish a replacement mode.
+Keep this complete shape separate from pinned and previously reviewed variants.

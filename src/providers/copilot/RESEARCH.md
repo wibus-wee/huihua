@@ -189,3 +189,10 @@ Make only that exact global
 path optional too.
 Keep all required paths and unknown-field/type checks;
 there is no parser change, default effort, or inferred replacement value.
+
+### Latest synthetic capture: 1.0.119
+
+[Run 47040554790](https://github.com/wibus-wee/huihua/actions/runs/47040554790)
+exercised 1.0.119.
+Assistant messages now carry numeric `data.outputTokens`.
+Keep this value on the native record; do not emit a second usage event alongside the existing usage records.

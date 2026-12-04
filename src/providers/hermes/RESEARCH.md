@@ -136,3 +136,14 @@ Run 44321480142 captured Hermes commit 0922303631b7ee4ae9a1c3512eab8002da153888
 strings.
 Both type variants are optional in the baseline; the new column is a
 required reviewed path.
+
+## December 3 latest state rows
+
+[Run 47040554790](https://github.com/wibus-wee/huihua/actions/runs/47040554790)
+captured five rows at `64932eb7`.
+The session row carries numeric
+`runtime_generation`, `runtime_revision` and `transcript_revision`; chat and
+origin fields can be populated while end and title fields remain null.
+These are native session metadata, not additional messages.
+The latest lane
+checks their typed paths independently of the pinned producer.

@@ -217,7 +217,8 @@ async function main(): Promise<void> {
     const structured = session.events.flatMap(event => event.type === 'assistant_message' || event.type === 'user_message' ? event.data.content : []).filter(block => block.type === 'structured').length
     const report = { unknown, structured, fieldPaths: nativeFieldPaths([store], false), groupedFieldPaths: nativeFieldPaths([store]), diagnostics: session.diagnostics }
     await writeFile(join(root, 'drift-report.json'), JSON.stringify(report, null, 2))
-    const baseline = JSON.parse(await readFile(new URL('./baselines/codex.json', import.meta.url), 'utf8')) as DriftSummary & { diagnosticCodes: string[] }
+    const baselineName = process.env.COMPAT_LANE === 'latest' ? 'codex-latest' : 'codex'
+    const baseline = JSON.parse(await readFile(new URL(`./baselines/${baselineName}.json`, import.meta.url), 'utf8')) as DriftSummary & { diagnosticCodes: string[] }
     const reviewed = assertCodexBaseline(report, baseline)
     assert.deepEqual(session.diagnostics.map(diagnostic => diagnostic.code).sort(), reviewed.diagnosticCodes)
     progress.completed.push('baseline')

@@ -365,3 +365,11 @@ kinds, value types, future fields and required-field losses still fail drift
 review.
 The latest captures contain 88 and 89 records respectively across five
 sessions; the changed record count does not broaden the reviewed field contract.
+
+### Latest synthetic capture: 2.1.335
+
+[Run 47040554790](https://github.com/wibus-wee/huihua/actions/runs/47040554790)
+exercised 2.1.335.
+Both parent and child transcripts add `toolResultScreened` (boolean) and `turnPromptId` (string) on user records.
+The same paths occur in run 46774606878.
+Preserve these as native evidence; neither field changes message content.
