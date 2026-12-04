@@ -1028,3 +1028,26 @@ Codex and OAR retain complete native records and compare read, snapshot, record
 stream and event stream.
 This is captured-writer replay, not a fresh full-matrix
 producer certification; existing journey gaps remain visible.
+
+## November 29–December 3 compatibility review
+
+The [December 3 run](https://github.com/wibus-wee/huihua/actions/runs/47040554790)
+reported 13 latest-lane baseline failures and one pinned-lane install failure.
+The previous baseline split selected a latest file even for providers with no such file.
+Each active provider now has a reviewed latest baseline, and the repository policy checks that both lane files exist and route to the owning provider.
+Codex selects its latest shape separately from its historical pinned variants.
+No pinned baseline changed.
+
+Two incidents needed more than a baseline review:
+
+- [fx](../src/providers/fx/RESEARCH.md#0018-recovery-items) now preserves v2 `recovery` items as system evidence rather than unknown records.
+- [Grok](../src/providers/grok/RESEARCH.md#resumed-metadata-request-order) issued its two resume metadata requests in reverse order in the [November 29 run](https://github.com/wibus-wee/huihua/actions/runs/46272318934).
+  The ledger still requires both distinct requests and verifies all other exchanges in order.
+
+For Qwen #151, npm timed out fetching from the registry during simulator setup, before the producer or reader ran.
+A fresh install and first-turn/resume run of pinned Qwen Code 0.25.0 against the pinned simulator passed the unchanged native oracle and baseline (one session, eight records).
+This incident does not warrant changing the reader, producer pin or baseline.
+
+A [fresh 32-lane matrix](https://github.com/wibus-wee/huihua/actions/runs/47251968873) on December 4 passed all pinned journeys, including Qwen.
+Four newer latest captures required follow-up review: Claude child advice notes, Codex model attribution on usage records, Hermes session metadata and the Kimi tool catalog.
+See the corresponding provider research notes for the accepted paths and record associations.

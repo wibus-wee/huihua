@@ -43,3 +43,13 @@ Run 44321480142 captured Droid 1.14.0 (requested 0.236.0). `session_start` gaine
 `message.systemNotice`.
 Both are additive writer fields reviewed into the
 baseline at their observed record kinds; no reader mapping changes.
+
+## December 3 latest baseline
+
+The `synthetic-droid-compatibility-latest` captures from runs 46272318934, 46468809085, 46774606878 and [47040554790](https://github.com/wibus-wee/huihua/actions/runs/47040554790) cover Droid 1.23.0, 1.24.0 and 1.26.0.
+All four drift reports are byte-identical.
+The nine-record resumed session retains two `agent_turn_outcome` records as unknown evidence with two `PartialParse` diagnostics.
+
+The failure was a missing latest-lane baseline, not a reader mismatch.
+The latest baseline requires the observed field types and record groupings without importing the pinned lane’s optional paths.
+No reader or pinned baseline changed.

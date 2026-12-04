@@ -1094,6 +1094,16 @@ void it('fx v2 journal discovers and preserves the real resumed conversation', a
   assert.deepEqual(await sessions.parse('fx', { path }), session)
 })
 
+void it('fx v2 preserves recovery payloads as system evidence', async () => {
+  const path = fixture('fx/recovery-v2/log.jsonl')
+  const session = await sessions.parse('fx', { path })
+  const rows = (await readFile(path, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { data?: unknown })
+  assert.deepEqual(session.records.map(record => record.native), rows)
+  const recovery = eventsOf(session, 'system').filter(event => event.data.sourceType === 'recovery')
+  assert.deepEqual(recovery.map(event => [event.record, event.data.payload]), rows.slice(1).map((row, index) => [index + 1, row.data]))
+  assert.deepEqual(session.diagnostics, [])
+})
+
 void it('fx v2 retains future and malformed evidence without following blobs or indexes', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'huihua-fx-v2-'))
   t.after(async () => rm(root, { recursive: true, force: true }))

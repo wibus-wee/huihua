@@ -133,3 +133,13 @@ provider-shaped, and the separate usage report aggregates tokens rather than cos
 Synthetic
 regressions cover true, false and absence; the reviewed baseline accepts only the observed
 boolean path and still detects other changes.
+
+### December 3 latest-lane review (#145)
+
+The [Pi 1.7.0 capture](https://github.com/wibus-wee/huihua/actions/runs/47040554790)
+and the three preceding incident captures have identical typed field paths.
+The only field beyond the pinned required paths is the already reviewed
+`message.usage.cost.totalFromProvider` boolean on assistant messages.
+All four eight-record first-turn/resume stores passed native-oracle replay;
+the single raw-only message and its `PartialParse` diagnostic are unchanged.
+The latest baseline records this journey without changing the pinned contract.

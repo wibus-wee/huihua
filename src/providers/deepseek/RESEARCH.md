@@ -81,3 +81,14 @@ The original pinned field arrays remain unchanged; only exact reviewed optional 
 
 - `synthetic-deepseek-compatibility-pinned` (artifact 14635360682): SHA-256 `4852f4b245f9f75d60166bd1d18ae6e3c6a6071215f362509225f361379498f0`.
 - `synthetic-deepseek-compatibility-latest` (artifact 14634782479): SHA-256 `f020b17c15931aacb5a06016c3cdc12958473cce54578f3b5b1b2504d59084a3`.
+
+## December 3 latest baseline
+
+The `synthetic-deepseek-compatibility-latest` captures from runs 46272318934, 46468809085, 46774606878 and [47040554790](https://github.com/wibus-wee/huihua/actions/runs/47040554790) cover DeepSeek Harness 0.2.2-rc.5.
+All four drift reports are byte-identical.
+The 27-record resumed session retains the reviewed tool parameter schemas and replay prefix digest.
+Ten `PartialParse` diagnostics correspond to the existing unknown record kinds, including four `agent/inbox/spliced` records.
+
+The failure was a missing latest-lane baseline, not a reader mismatch.
+The latest baseline requires the observed field types and record groupings without importing the pinned lane’s optional paths.
+No reader or pinned baseline changed.

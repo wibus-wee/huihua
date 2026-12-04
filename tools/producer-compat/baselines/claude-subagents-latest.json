@@ -270,6 +270,7 @@
     "$.thread:object",
     "$.timestamp:string",
     "$.toolInputStreamMs:number",
+    "$.toolResultScreened:boolean",
     "$.toolUseId:string",
     "$.toolUseResult.agentId:string",
     "$.toolUseResult.agentType:string",
@@ -319,6 +320,7 @@
     "$.turnPosition.promptIndex:number",
     "$.turnPosition.turnIndex:number",
     "$.turnPosition:object",
+    "$.turnPromptId:string",
     "$.type:string",
     "$.userType:string",
     "$.uuid:string",
@@ -658,6 +660,7 @@
     "\"user\":$.sessionId:string",
     "\"user\":$.sourceToolAssistantUUID:string",
     "\"user\":$.timestamp:string",
+    "\"user\":$.toolResultScreened:boolean",
     "\"user\":$.toolUseResult.agentId:string",
     "\"user\":$.toolUseResult.agentType:string",
     "\"user\":$.toolUseResult.canContinueAgent:boolean",
@@ -697,6 +700,7 @@
     "\"user\":$.turnPosition.promptIndex:number",
     "\"user\":$.turnPosition.turnIndex:number",
     "\"user\":$.turnPosition:object",
+    "\"user\":$.turnPromptId:string",
     "\"user\":$.type:string",
     "\"user\":$.userType:string",
     "\"user\":$.uuid:string",
@@ -733,5 +737,11 @@
     "PartialParse",
     "PartialParse",
     "PartialParse"
+  ],
+  "optionalFieldPaths": [
+    "$.toolUseResult.adviceNotes:array"
+  ],
+  "optionalGroupedFieldPaths": [
+    "\"user\":$.toolUseResult.adviceNotes:array"
   ]
 }

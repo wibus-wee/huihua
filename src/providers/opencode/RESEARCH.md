@@ -60,3 +60,14 @@ Local validation with the official 1.18.35 and 1.19.6 binaries and simulator com
 journey, request ledger, scan, read, snapshot, records, events, and native baseline
 checks (one session, 13 records).
 No baseline update was needed.
+
+### December 3 latest-lane review (#144)
+
+The [OpenCode 1.19.6 capture](https://github.com/wibus-wee/huihua/actions/runs/47040554790)
+and three preceding incident captures completed both turns.
+Each SQLite store
+replayed through discovery, read, snapshot and both streams with 13 records,
+no unknown records and no diagnostics.
+The incident was a missing latest-lane
+baseline after the native checks, not a repeat of the model-selection failure.
+The reviewed latest baseline does not change the pinned contract or reader.

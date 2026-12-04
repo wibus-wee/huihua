@@ -61,3 +61,10 @@ Run 44321480142 captured OpenClaw 2026.11.5 (requested 2026.9.8).
 `renderedPrefix`, `restart`, `historyId`, `routeKey`, `toolPolicy` and a full
 `tools[]` schema.
 All are additive reviewed paths; no reader mapping changes.
+
+### Latest synthetic capture: 2026.12.1
+
+[Run 47040554790](https://github.com/wibus-wee/huihua/actions/runs/47040554790)
+exercised 2026.12.1.
+The custom state record adds 97 grouped paths under `decoded.data.tools[].parameters.properties`, describing tool inputs including attachments and voice settings.
+These are schema declarations, not tool calls or their arguments.
