@@ -8,7 +8,8 @@
     "tools-used": 1,
     "last-prompt": 2,
     "cost-state": 2,
-    "mode": 1
+    "mode": 1,
+    "api-request-route": 4
   },
   "structured": 0,
   "fieldPaths": [
@@ -27,6 +28,7 @@
     "$.cacheControl[].value:object",
     "$.cacheControl[]:object",
     "$.content:string",
+    "$.credential:string",
     "$.cwd:string",
     "$.echoWireToolInputs:boolean",
     "$.entrypoint:string",
@@ -118,6 +120,7 @@
     "$.promptCacheRequested:string",
     "$.promptId:string",
     "$.promptSource:string",
+    "$.provider:string",
     "$.querySource:string",
     "$.rendered:array",
     "$.renderedRole:string",
@@ -241,6 +244,11 @@
     "\"api-request\":$.type:string",
     "\"api-request\":$.version:string",
     "\"api-request\":$:object",
+    "\"api-request-route\":$.credential:string",
+    "\"api-request-route\":$.provider:string",
+    "\"api-request-route\":$.sessionId:string",
+    "\"api-request-route\":$.type:string",
+    "\"api-request-route\":$:object",
     "\"api-request-shape\":$.sessionId:string",
     "\"api-request-shape\":$.shape.system:array",
     "\"api-request-shape\":$.shape.system[].text:string",
@@ -455,6 +463,10 @@
     "\"user\":$:object"
   ],
   "diagnosticCodes": [
+    "PartialParse",
+    "PartialParse",
+    "PartialParse",
+    "PartialParse",
     "PartialParse",
     "PartialParse",
     "PartialParse",

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "simulator": {
     "repository": "https://github.com/wibus-wee/model-api-simulator",
-    "commit": "4357945b88d16a1a3155c39305ce135dc66b9510",
+    "commit": "84932a297602a259a49ea974b6be91f2212cb98a",
     "packageManager": "pnpm@11.24.0"
   },
   "commonGaps": [

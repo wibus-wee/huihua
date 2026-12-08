@@ -380,3 +380,17 @@ recorded empty `toolUseResult.adviceNotes` arrays on two user rows in the
 Allow that array in the child baseline only;
 no element shape or message content was observed.
 The parent shape did not change.
+
+### Latest synthetic capture: 2.1.337
+
+[Run 47875373608](https://github.com/wibus-wee/huihua/actions/runs/47875373608)
+exercised Claude Code 2.1.337.
+The ordinary first/resume transcript writes four `api-request-route` records; the foreground-subagent parent writes three.
+Each record contains `type`, `provider`, `credential` and `sessionId`; the reviewed values (`customEndpoint` and `key`) identify routing metadata for the loopback producer, not message content.
+Keep these records as complete unknown evidence with their PartialParse diagnostics, alongside the existing `api-request*` telemetry records.
+Do not infer provider identity, credential authority or routing behavior for canonical events.
+
+The same capture adds `toolLimits.tools` on child user, attachment and assistant rows.
+The observed array contains only `"*"` and accompanies subagent-scoped rows; it is writer metadata about available tools, not a permission decision or conversation content.
+Huihua already retains the complete native rows, so no reader mapping changes.
+Only the exact observed field/type paths and unknown-count ceilings enter the latest baselines; child `toolUseResult.adviceNotes` remains the narrower optional path reviewed earlier.

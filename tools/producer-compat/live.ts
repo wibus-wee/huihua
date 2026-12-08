@@ -390,7 +390,7 @@ function standardAnthropic(response: ReturnType<typeof exchange>): void {
       const message = event.message as Record<string, unknown>
       delete message.context_management
       const usage = message.usage as Record<string, unknown>
-      for (const key of ['fallback_credit', 'iterations', 'speed'])
+      for (const key of ['fallback_credit', 'iterations'])
         delete usage[key]
     }
     if (event?.type === 'message_delta') {
