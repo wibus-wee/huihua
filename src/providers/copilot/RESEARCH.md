@@ -196,3 +196,11 @@ there is no parser change, default effort, or inferred replacement value.
 exercised 1.0.119.
 Assistant messages now carry numeric `data.outputTokens`.
 Keep this value on the native record; do not emit a second usage event alongside the existing usage records.
+
+### Latest synthetic capture: 1.0.122
+
+[Run 47875373608](https://github.com/wibus-wee/huihua/actions/runs/47875373608)
+exercised Copilot CLI 1.0.122 after the same additive shape appeared in the 1.0.121 report.
+Assistant messages now carry `data.requestId` (the simulator request identifier in the capture), and `session.resume` carries `data.responsesReasoningSource` with the observed value `no_account`.
+Preserve both fields on the complete native records.
+They do not establish a second usage event, a response-retention decision or user-visible reasoning content, so the reader mapping is unchanged.

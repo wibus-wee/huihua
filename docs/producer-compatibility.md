@@ -1051,3 +1051,31 @@ This incident does not warrant changing the reader, producer pin or baseline.
 A [fresh 32-lane matrix](https://github.com/wibus-wee/huihua/actions/runs/47251968873) on December 4 passed all pinned journeys, including Qwen.
 Four newer latest captures required follow-up review: Claude child advice notes, Codex model attribution on usage records, Hermes session metadata and the Kimi tool catalog.
 See the corresponding provider research notes for the accepted paths and record associations.
+
+## December 5–8 compatibility review
+
+The [December 7 run](https://github.com/wibus-wee/huihua/actions/runs/47875373608) passed every pinned lane and 30/32 covered lanes.
+Claude and Copilot latest failed only at baseline review after scan, read, snapshot, record/event streams and scenario checks had passed.
+The reviewed evidence is additive writer metadata rather than a demonstrated reader regression:
+
+- Claude Code 2.1.337 writes `api-request-route` unknown records and child `toolLimits.tools` metadata.
+- Copilot CLI 1.0.122 writes assistant `data.requestId` and resume `data.responsesReasoningSource`.
+
+[Claude research](../src/providers/claude/RESEARCH.md#latest-synthetic-capture-21337) and [Copilot research](../src/providers/copilot/RESEARCH.md#latest-synthetic-capture-10122) own the exact accepted paths and interpretation.
+No parser mapping, public API, serialized session schema or pinned producer version changes.
+
+The simulator pin moves from `4357945b88d16a1a3155c39305ce135dc66b9510` to `99d85b41a595fe1acea4d4378a73e8da429782ce`.
+That simulator main adds opt-in concurrent exchange matching while preserving strict FIFO behavior for unmarked exchanges, and its refreshed Anthropic schema requires `speed` in the standard message-start usage object.
+The live harness therefore keeps `speed` when deriving a standard Messages response from the beta template; it still removes the beta-only fallback/iterations fields.
+Baseline `simulatorCommit` values remain capture provenance, so policy validates their shape instead of equating historical evidence with the moving manifest pin.
+
+Fresh local live runs against simulator `99d85b41a595fe1acea4d4378a73e8da429782ce` passed native inventory, scan/read/snapshot/records/events, baseline and scenario checks for:
+
+- Claude Code pinned 2.1.292: five sessions, 72 records.
+- Claude Code latest 2.1.337: five sessions, 98 records, including the reviewed route/tool-limit metadata.
+- Copilot CLI pinned 1.0.95: one session, 15 records.
+- Copilot CLI latest 1.0.122: one session, 19 records, including the reviewed request/resume metadata.
+- Codex pinned 0.161.0: one session, 29 records.
+- fx pinned 0.0.13: one session, nine records, including cancellation and compaction checks.
+
+Because the manifest's global simulator configuration changed, the PR lane selection intentionally expands to the full pinned provider matrix.
