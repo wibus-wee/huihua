@@ -1064,12 +1064,12 @@ The reviewed evidence is additive writer metadata rather than a demonstrated rea
 [Claude research](../src/providers/claude/RESEARCH.md#latest-synthetic-capture-21337) and [Copilot research](../src/providers/copilot/RESEARCH.md#latest-synthetic-capture-10122) own the exact accepted paths and interpretation.
 No parser mapping, public API, serialized session schema or pinned producer version changes.
 
-The simulator pin moves from `4357945b88d16a1a3155c39305ce135dc66b9510` to `84932a297602a259a49ea974b6be91f2212cb98a`.
+The simulator pin moves from `4357945b88d16a1a3155c39305ce135dc66b9510` to `99d85b41a595fe1acea4d4378a73e8da429782ce`.
 That simulator main adds opt-in concurrent exchange matching while preserving strict FIFO behavior for unmarked exchanges, and its refreshed Anthropic schema requires `speed` in the standard message-start usage object.
 The live harness therefore keeps `speed` when deriving a standard Messages response from the beta template; it still removes the beta-only fallback/iterations fields.
 Baseline `simulatorCommit` values remain capture provenance, so policy validates their shape instead of equating historical evidence with the moving manifest pin.
 
-Fresh local live runs against simulator `84932a297602a259a49ea974b6be91f2212cb98a` passed native inventory, scan/read/snapshot/records/events, baseline and scenario checks for:
+Fresh local live runs against simulator `99d85b41a595fe1acea4d4378a73e8da429782ce` passed native inventory, scan/read/snapshot/records/events, baseline and scenario checks for:
 
 - Claude Code pinned 2.1.292: five sessions, 72 records.
 - Claude Code latest 2.1.337: five sessions, 98 records, including the reviewed route/tool-limit metadata.

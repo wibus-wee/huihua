@@ -65,7 +65,7 @@ export async function policy(): Promise<void> {
   assert(producerHarness.includes('assertNativeRead(store, read)'))
   const producerWorkflow = await readFile('.github/workflows/producer-compat.yml', 'utf8')
   assert.match(manifest.simulator.commit, /^[a-f\d]{40}$/)
-  assert.equal(manifest.simulator.commit, '84932a297602a259a49ea974b6be91f2212cb98a')
+  assert.equal(manifest.simulator.commit, '99d85b41a595fe1acea4d4378a73e8da429782ce')
   const childBaselinePath = 'tools/producer-compat/baselines/claude-subagents.json'
   const childBaseline = JSON.parse(await readFile(childBaselinePath, 'utf8')) as { producer: string, simulatorCommit: string }
   const claudeLane = manifest.providers.find(provider => provider.id === 'claude')!
