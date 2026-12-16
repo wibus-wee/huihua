@@ -99,8 +99,11 @@ export function completeMatrix(results: LaneResult[], commit: string): LaneResul
 export function anomalyKey(result: LaneResult): string {
   // Stable across dates, run IDs, temporary paths and provider versions. Lane is excluded
   // so the same defect in pinned/latest updates one issue rather than creating two.
+  // The drift path set is part of the key: including it made every new field open a new
+  // issue for the same lane instead of updating the existing anomaly (see #156-#172).
+  // Provider + verdict + stage identifies the lane anomaly; the exact drift stays in the body.
   const normalized = result.detail.replace(/(?:\/[\w.@+-]+)+/g, '<path>').replace(/[0-9a-f]{8}-[0-9a-f-]{20,}/gi, '<id>').replace(/\d+(?:\.\d+)*/g, '#')
-  return createHash('sha256').update(JSON.stringify([result.provider, result.verdict, result.stage, normalized, ...(result.drift ? [[...result.drift.added].sort(), [...result.drift.removed].sort()] : [])])).digest('hex').slice(0, 20)
+  return createHash('sha256').update(JSON.stringify([result.provider, result.verdict, result.stage, normalized])).digest('hex').slice(0, 20)
 }
 
 function renderNativeDrift(drift: NativeDrift | undefined): string[] {

@@ -1079,3 +1079,91 @@ Fresh local live runs against simulator `99d85b41a595fe1acea4d4378a73e8da429782c
 - fx pinned 0.0.13: one session, nine records, including cancellation and compaction checks.
 
 Because the manifest's global simulator configuration changed, the PR lane selection intentionally expands to the full pinned provider matrix.
+
+## December 9-16 compatibility review
+
+Runs [48381270791](https://github.com/wibus-wee/huihua/actions/runs/48381270791) through
+[49691636960](https://github.com/wibus-wee/huihua/actions/runs/49691636960) reported drift on the
+same Huihua commit `a1028225`.
+Every failing lane passed discovery, read, snapshot, record/event
+streams and (where exercised) scenario checks, then stopped only at the native baseline stage.
+No lane showed a reader regression: scan/read/scenario completed before `baseline` in every
+captured progress report.
+The drift is producer writer metadata added or omitted between the
+pinned capture and the latest producer, reviewed lane by lane below.
+No parser mapping, public
+API or serialized session schema changed; unknown records (ACP `qwen/notify/session/recency`,
+fx `toolbox_menu`) remain complete native evidence with their `PartialParse` diagnostics.
+
+- **acp/latest (Qwen Code 0.30.3):** new `qwen/notify/session/recency` notification (same shape
+  family as the reviewed `last-user-prompt` notification), `availableCommands[]._meta.isSkill`
+  and `_meta.automaticMemory` / `agentCapabilities._meta.automaticMemory.optOut` handshake
+  metadata.
+  The recency paths are optional in the latest baseline with at most one unknown
+  record and one diagnostic; the other paths are optional typed additions.
+- **claude/latest (2.1.348):** `user.brief` ("asked") on child user records.
+  Added as a required
+  typed path in both `claude-latest` and `claude-subagents-latest`.
+- **codex/latest (0.178.0):** `thread_settings.guardian_retention.*` on `event_msg` and
+  `world_state.payload.state.model_catalog_change`.
+  Added to the reviewed
+  `thread_settings_applied=1` variant in `codex-latest`; the base shape is unchanged.
+- **copilot/latest (1.0.127):** `data.managedModelControls.defaultsEnforced` on session
+  start/resume records.
+  Required in `copilot-latest`.
+- **deepseek/latest (0.3.0-rc.2):** the `request/header` tool catalog renames the bash-like
+  tool's `cd`/`cwd` parameters to a single `input` patch parameter (the `apply_patch` tool),
+  and `system/message` gains `source.sections[]` provenance.
+  The latest baseline is the exact
+  new shape; the grouped paths come from the aggregate `tools[]` schema, not from a Huihua
+  mapping change, and the reader preserves the header record verbatim.
+- **droid/latest (1.34.0):** `agent_turn_outcome.answerMessageId` and
+  `message.toolCallsTracked` on assistant messages.
+  Required in `droid-latest`.
+- **fx/latest (0.0.20):** a `toolbox_menu` journal item (toolbox skill/tool listing text, kept
+  as one unknown record with one diagnostic via `optionalDiagnosticRecords`) and additive
+  `model_call.data.request_estimate.*` plus retry/served-model telemetry fields.
+  Required
+  typed paths in `fx-latest`; the item is evidence, not a tool call or message.
+- **kimi/latest (2.10.1):** `state.clientKind`, `state.visibility[]`,
+  `state.snapshot.organizationInstructions`, and `step.end` `model`/`provider`/`requestId`
+  are optional typed additions.
+  The `token_counting.measured`/`turn_recorded` records are
+  absent in this capture, so their grouped paths and the two ungrouped-only paths
+  (`$.length`, `$.tokens`) are optional and their diagnostics use
+  `optionalDiagnosticRecords`; presence up to the previous counts still passes.
+- **oar/pinned and oar/latest:** Pi system messages now carry `message.sections.model`
+  (and `messages[].sections.model`), visible through the OAR frame in both lanes.
+  Optional
+  in `oar` and `oar-latest`.
+- **openclaw/latest (2026.12.12):** the `custom` system-prompt record in this capture carries
+  metadata only, not the `tools[]` schema the pinned capture recorded.
+  The 148
+  `decoded.data.tools` paths move to optional in `openclaw-latest` (mirroring the pinned
+  baseline), and `decoded.details.beforeUserIdempotencyKey` on the `custom_message`
+  runtime-context record is optional.
+  No tool record is synthesized from absent schema.
+- **pi/latest (1.10.0):** `message.sections.model` on the system message.
+  Required in
+  `pi-latest` (the same Pi change as OAR, seen directly).
+- **qwen/latest (0.30.3):** the `systemPayload.snapshot.*` records, `uiEvent.response_text`,
+  and `usageMetadata.thoughtsTokenCount` are absent in this capture.
+  They are optional in
+  `qwen-latest`, so both shapes pass; no usage fact is invented when the producer omits it.
+
+The five issues opened on 2026-12-16 (#168-#172) are one run's report split by lane, and the
+December 9-14 issues (#156-#167) are the same lanes drifting further.
+The anomaly key included
+the exact drift path set, so every additional field opened a new issue instead of updating the
+existing one. `anomalyKey` now identifies provider + verdict + stage only; the exact drift
+remains in the issue body and daily comment.
+Historical duplicate issues are closed as
+superseded by this review.
+
+Hermes latest remains `incomplete` (evidence upload failure before any baseline verdict): the upload glob
+stat-ed a transient `home/.hermes/cache/default-plugins.installing-*` file that the latest producer had
+already removed.
+The workflow now excludes `home/.hermes/cache/**` from the evidence artifact, matching the
+existing `.cache/**` and `.hermes/installs/**` exclusions; the cache holds derived state, not session
+evidence.
+The next scheduled run confirms the fix.

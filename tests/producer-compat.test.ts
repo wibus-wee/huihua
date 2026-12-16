@@ -15,7 +15,7 @@ import { assertCodexBaseline, assertCodexRead, assertCodexScenario } from '../to
 import { assertKimiFacts, assertKimiReplies, normalizeKimiWorkspacePaths } from '../tools/producer-compat/kimi.ts'
 import { assertGrokRequests, grokTitleRequests, run as runProducer } from '../tools/producer-compat/live.ts'
 import { assertFxCancellation, assertFxToolJourney, inventoryStore, nativeDriftSummary } from '../tools/producer-compat/native.ts'
-import { laneResult, renderCompatibilitySummary, renderDailyReport } from '../tools/producer-compat/report.ts'
+import { anomalyKey, laneResult, renderCompatibilitySummary, renderDailyReport } from '../tools/producer-compat/report.ts'
 import type { DriftSummary } from '../tools/producer-compat/runtime.ts'
 import { assertNativeBaseline, assertNoProducerDrift, assertSimulatorRequests, json, NativeDriftError, nativeFieldPaths, startSimulator } from '../tools/producer-compat/runtime.ts'
 
@@ -24,6 +24,14 @@ await test('Kimi normalizes only generated workspace map keys in drift paths', (
   assert.deepEqual(normalizeKimiWorkspacePaths(paths), ['["changeNotifier.snapshot",null]:$.workspacePrimaryByWorkspace.<workspace>:string'])
   assert.deepEqual(normalizeKimiWorkspacePaths(['$.other.wd_workspace_abc123:string']), ['$.other.wd_workspace_abc123:string'])
   assert.deepEqual(normalizeKimiWorkspacePaths(['$.workspacePrimaryByWorkspace.wd_workspace_xyz:string']), ['$.workspacePrimaryByWorkspace.wd_workspace_xyz:string'])
+})
+
+await test('anomaly key is stable when drift grows within the same lane', () => {
+  const base = laneResult('acp', 'latest', '0.29.8', 'test', 'failure', { stage: 'baseline', completed: [], error: 'NativeDriftError: native per-record-type field/type drift', drift: { added: ['a'], removed: [] } })
+  const grown = laneResult('acp', 'latest', '0.30.3', 'test', 'failure', { stage: 'baseline', completed: [], error: 'NativeDriftError: native per-record-type field/type drift', drift: { added: ['a', 'b', 'c'], removed: ['x'] } })
+  assert.equal(anomalyKey(base), anomalyKey(grown), 'growing drift must update the existing anomaly issue, not open a new one (#156-#172)')
+  const other = laneResult('qwen', 'latest', '0.30.3', 'test', 'failure', { stage: 'baseline', completed: [], error: 'NativeDriftError: native per-record-type field/type drift', drift: { added: ['a'], removed: [] } })
+  assert.notEqual(anomalyKey(base), anomalyKey(other))
 })
 
 await test('Kimi latest baseline still detects unreviewed native changes', async () => {

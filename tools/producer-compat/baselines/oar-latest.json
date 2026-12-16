@@ -539,5 +539,13 @@
     "PartialParse",
     "PartialParse",
     "PartialParse"
+  ],
+  "optionalFieldPaths": [
+    "$.record.body.native.message.sections.model:string",
+    "$.record.body.native.messages[].sections.model:string"
+  ],
+  "optionalGroupedFieldPaths": [
+    "[\"record\",null,null,null,\"frame\",null,null,null]:$.record.body.native.message.sections.model:string",
+    "[\"record\",null,null,null,\"frame\",null,null,null]:$.record.body.native.messages[].sections.model:string"
   ]
 }

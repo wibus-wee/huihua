@@ -1749,16 +1749,47 @@
     "PartialParse",
     "PartialParse",
     "PartialParse",
-    "PartialParse",
-    "PartialParse",
-    "PartialParse",
-    "PartialParse",
     "PartialParse"
   ],
   "optionalFieldPaths": [
-    "$.lastTurnReason:string"
+    "$.clientKind:string",
+    "$.event.model:string",
+    "$.event.provider:string",
+    "$.event.requestId:string",
+    "$.lastTurnReason:string",
+    "$.length:number",
+    "$.snapshot.organizationInstructions:null",
+    "$.snapshot:object",
+    "$.tokens:number",
+    "$.visibility:array",
+    "$.visibility[]:string"
   ],
   "optionalGroupedFieldPaths": [
-    "[\"state\",null]:$.lastTurnReason:string"
-  ]
+    "[\"context.append_loop_event\",\"step.end\"]:$.event.model:string",
+    "[\"context.append_loop_event\",\"step.end\"]:$.event.provider:string",
+    "[\"context.append_loop_event\",\"step.end\"]:$.event.requestId:string",
+    "[\"state\",null]:$.clientKind:string",
+    "[\"state\",null]:$.lastTurnReason:string",
+    "[\"state\",null]:$.snapshot.organizationInstructions:null",
+    "[\"state\",null]:$.snapshot:object",
+    "[\"state\",null]:$.visibility:array",
+    "[\"state\",null]:$.visibility[]:string",
+    "[\"token_counting.measured\",null]:$.agentId:string",
+    "[\"token_counting.measured\",null]:$.length:number",
+    "[\"token_counting.measured\",null]:$.time:number",
+    "[\"token_counting.measured\",null]:$.tokens:number",
+    "[\"token_counting.measured\",null]:$.type:string",
+    "[\"token_counting.measured\",null]:$:object",
+    "[\"token_counting.turn_recorded\",null]:$.agentId:string",
+    "[\"token_counting.turn_recorded\",null]:$.length:number",
+    "[\"token_counting.turn_recorded\",null]:$.time:number",
+    "[\"token_counting.turn_recorded\",null]:$.tokens:number",
+    "[\"token_counting.turn_recorded\",null]:$.turnId:number",
+    "[\"token_counting.turn_recorded\",null]:$.type:string",
+    "[\"token_counting.turn_recorded\",null]:$:object"
+  ],
+  "optionalDiagnosticRecords": {
+    "token_counting.measured": "PartialParse",
+    "token_counting.turn_recorded": "PartialParse"
+  }
 }

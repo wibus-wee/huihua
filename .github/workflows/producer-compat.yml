@@ -96,6 +96,7 @@ jobs:
             ${{ format(matrix.provider.evidence, runner.temp) }}
             !${{ runner.temp }}/huihua-live-*/home/.cache/**
             !${{ runner.temp }}/huihua-live-*/home/.hermes/installs/**
+            !${{ runner.temp }}/huihua-live-*/home/.hermes/cache/**
           retention-days: 7
           include-hidden-files: true
       - name: Publish reading compatibility summary

@@ -4,6 +4,7 @@
   },
   "structured": 0,
   "fieldPaths": [
+    "$.answerMessageId:string",
     "$.cwd:string",
     "$.hostId:string",
     "$.id:string",
@@ -28,12 +29,14 @@
     "$.seq:number",
     "$.timestamp:string",
     "$.title:string",
+    "$.toolCallsTracked:boolean",
     "$.turnId:string",
     "$.type:string",
     "$.version:number",
     "$:object"
   ],
   "groupedFieldPaths": [
+    "[\"agent_turn_outcome\",null,null,null,null,null,null,null]:$.answerMessageId:string",
     "[\"agent_turn_outcome\",null,null,null,null,null,null,null]:$.reason:string",
     "[\"agent_turn_outcome\",null,null,null,null,null,null,null]:$.resultKind:string",
     "[\"agent_turn_outcome\",null,null,null,null,null,null,null]:$.turnId:string",
@@ -52,6 +55,7 @@
     "[\"message\",\"assistant\",null,null,null,null,null,null]:$.parentId:string",
     "[\"message\",\"assistant\",null,null,null,null,null,null]:$.seq:number",
     "[\"message\",\"assistant\",null,null,null,null,null,null]:$.timestamp:string",
+    "[\"message\",\"assistant\",null,null,null,null,null,null]:$.toolCallsTracked:boolean",
     "[\"message\",\"assistant\",null,null,null,null,null,null]:$.type:string",
     "[\"message\",\"assistant\",null,null,null,null,null,null]:$:object",
     "[\"message\",\"user\",null,null,null,null,null,null]:$.id:string",

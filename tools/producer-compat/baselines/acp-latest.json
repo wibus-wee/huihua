@@ -1,6 +1,7 @@
 {
   "unknown": {
-    "qwen/notify/session/last-user-prompt": 1
+    "qwen/notify/session/last-user-prompt": 1,
+    "qwen/notify/session/recency": 1
   },
   "structured": 0,
   "fieldPaths": [
@@ -348,5 +349,27 @@
   ],
   "diagnosticCodes": [
     "PartialParse"
-  ]
+  ],
+  "optionalFieldPaths": [
+    "$.params.update.availableCommands[]._meta.isSkill:boolean",
+    "$.result._meta.automaticMemory:string",
+    "$.result.agentCapabilities._meta.automaticMemory.optOut:boolean",
+    "$.result.agentCapabilities._meta.automaticMemory:object"
+  ],
+  "optionalGroupedFieldPaths": [
+    "[\"qwen/notify/session/recency\",null,null,null,null,null,null,null]:$.jsonrpc:string",
+    "[\"qwen/notify/session/recency\",null,null,null,null,null,null,null]:$.method:string",
+    "[\"qwen/notify/session/recency\",null,null,null,null,null,null,null]:$.params.sessionId:string",
+    "[\"qwen/notify/session/recency\",null,null,null,null,null,null,null]:$.params.timestamp:string",
+    "[\"qwen/notify/session/recency\",null,null,null,null,null,null,null]:$.params.v:number",
+    "[\"qwen/notify/session/recency\",null,null,null,null,null,null,null]:$.params:object",
+    "[\"qwen/notify/session/recency\",null,null,null,null,null,null,null]:$:object",
+    "[\"session/update\",null,null,\"available_commands_update\",null,null,null,null]:$.params.update.availableCommands[]._meta.isSkill:boolean",
+    "[\"state\",null,null,null,null,null,null,null]:$.result._meta.automaticMemory:string",
+    "[\"state\",null,null,null,null,null,null,null]:$.result.agentCapabilities._meta.automaticMemory.optOut:boolean",
+    "[\"state\",null,null,null,null,null,null,null]:$.result.agentCapabilities._meta.automaticMemory:object"
+  ],
+  "optionalDiagnosticRecords": {
+    "qwen/notify/session/recency": "PartialParse"
+  }
 }

@@ -179,5 +179,27 @@
     "[\"user\",\"user\",null,null,null,null,null,null]:$.version:string",
     "[\"user\",\"user\",null,null,null,null,null,null]:$:object"
   ],
-  "diagnosticCodes": []
+  "diagnosticCodes": [],
+  "optionalFieldPaths": [
+    "$.systemPayload.snapshot.fileStates:object",
+    "$.systemPayload.snapshot.promptCount:number",
+    "$.systemPayload.snapshot.promptCountAtLastCommit:number",
+    "$.systemPayload.snapshot.surface:string",
+    "$.systemPayload.snapshot.type:string",
+    "$.systemPayload.snapshot.version:number",
+    "$.systemPayload.snapshot:object",
+    "$.systemPayload.uiEvent.response_text:string",
+    "$.usageMetadata.thoughtsTokenCount:number"
+  ],
+  "optionalGroupedFieldPaths": [
+    "[\"assistant\",\"model\",null,null,null,null,null,null]:$.usageMetadata.thoughtsTokenCount:number",
+    "[\"system\",null,null,null,null,null,null,null]:$.systemPayload.snapshot.fileStates:object",
+    "[\"system\",null,null,null,null,null,null,null]:$.systemPayload.snapshot.promptCount:number",
+    "[\"system\",null,null,null,null,null,null,null]:$.systemPayload.snapshot.promptCountAtLastCommit:number",
+    "[\"system\",null,null,null,null,null,null,null]:$.systemPayload.snapshot.surface:string",
+    "[\"system\",null,null,null,null,null,null,null]:$.systemPayload.snapshot.type:string",
+    "[\"system\",null,null,null,null,null,null,null]:$.systemPayload.snapshot.version:number",
+    "[\"system\",null,null,null,null,null,null,null]:$.systemPayload.snapshot:object",
+    "[\"system\",null,null,null,null,null,null,null]:$.systemPayload.uiEvent.response_text:string"
+  ]
 }
