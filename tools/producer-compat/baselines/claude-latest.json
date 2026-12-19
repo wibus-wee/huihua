@@ -20,7 +20,6 @@
     "$.attachment.type:string",
     "$.attachment:object",
     "$.base:string",
-    "$.brief:string",
     "$.cacheControl:array",
     "$.cacheControl[].path:array",
     "$.cacheControl[].path[]:number",
@@ -416,7 +415,6 @@
     "\"tools-used\":$.tools[]:string",
     "\"tools-used\":$.type:string",
     "\"tools-used\":$:object",
-    "\"user\":$.brief:string",
     "\"user\":$.cwd:string",
     "\"user\":$.entrypoint:string",
     "\"user\":$.gitBranch:string",
@@ -486,5 +484,11 @@
     "PartialParse",
     "PartialParse",
     "PartialParse"
+  ],
+  "optionalFieldPaths": [
+    "$.brief:string"
+  ],
+  "optionalGroupedFieldPaths": [
+    "\"user\":$.brief:string"
   ]
 }

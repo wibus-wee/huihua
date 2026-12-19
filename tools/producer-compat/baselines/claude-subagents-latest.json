@@ -93,7 +93,6 @@
     "$.attachment:object",
     "$.attributionAgent:string",
     "$.base:string",
-    "$.brief:string",
     "$.cacheControl:array",
     "$.cacheControl[].path:array",
     "$.cacheControl[].path[]:number",
@@ -648,7 +647,6 @@
     "\"tools-used\":$.type:string",
     "\"tools-used\":$:object",
     "\"user\":$.agentId:string",
-    "\"user\":$.brief:string",
     "\"user\":$.cwd:string",
     "\"user\":$.entrypoint:string",
     "\"user\":$.gitBranch:string",
@@ -790,9 +788,11 @@
     "PartialParse"
   ],
   "optionalFieldPaths": [
+    "$.brief:string",
     "$.toolUseResult.adviceNotes:array"
   ],
   "optionalGroupedFieldPaths": [
+    "\"user\":$.brief:string",
     "\"user\":$.toolUseResult.adviceNotes:array"
   ]
 }

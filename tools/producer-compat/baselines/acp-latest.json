@@ -354,7 +354,8 @@
     "$.params.update.availableCommands[]._meta.isSkill:boolean",
     "$.result._meta.automaticMemory:string",
     "$.result.agentCapabilities._meta.automaticMemory.optOut:boolean",
-    "$.result.agentCapabilities._meta.automaticMemory:object"
+    "$.result.agentCapabilities._meta.automaticMemory:object",
+    "$.result.models.availableModels[]._meta.channelBaseUrlDigest:string"
   ],
   "optionalGroupedFieldPaths": [
     "[\"qwen/notify/session/recency\",null,null,null,null,null,null,null]:$.jsonrpc:string",
@@ -367,7 +368,8 @@
     "[\"session/update\",null,null,\"available_commands_update\",null,null,null,null]:$.params.update.availableCommands[]._meta.isSkill:boolean",
     "[\"state\",null,null,null,null,null,null,null]:$.result._meta.automaticMemory:string",
     "[\"state\",null,null,null,null,null,null,null]:$.result.agentCapabilities._meta.automaticMemory.optOut:boolean",
-    "[\"state\",null,null,null,null,null,null,null]:$.result.agentCapabilities._meta.automaticMemory:object"
+    "[\"state\",null,null,null,null,null,null,null]:$.result.agentCapabilities._meta.automaticMemory:object",
+    "[\"state\",null,null,null,null,null,null,null]:$.result.models.availableModels[]._meta.channelBaseUrlDigest:string"
   ],
   "optionalDiagnosticRecords": {
     "qwen/notify/session/recency": "PartialParse"
