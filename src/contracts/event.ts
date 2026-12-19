@@ -1,3 +1,5 @@
+import type { UsageObservation } from './usage.ts'
+
 export type Timestamp
   = | { readonly format: 'rfc3339', readonly value: string }
     | { readonly format: 'unix_millis', readonly value: number }
@@ -56,7 +58,11 @@ export interface EventDataMap {
     readonly name?: string
     readonly metadata: Readonly<Record<string, unknown>>
   }
-  usage: { readonly usage: unknown }
+  usage: {
+    readonly usage: unknown
+    /** Optional typed view; the native payload above remains the source of truth. */
+    readonly observation?: UsageObservation
+  }
   error: { readonly message?: string, readonly details: unknown }
   system: { readonly sourceType: string, readonly payload: unknown }
   unknown: { readonly sourceType: string, readonly payload: unknown }

@@ -1,6 +1,8 @@
 import type { EventType, SessionEvent, Timestamp } from '../contracts/event.ts'
 import type { Session } from '../contracts/session.ts'
 
+export { usageObservation } from '../contracts/usage.ts'
+
 /** Select existing events in source order, retaining duplicates and evidence references. */
 export function eventsOf<K extends EventType>(
   session: Pick<Session, 'events'>,
@@ -31,6 +33,10 @@ export function fileChangesOf(session: Pick<Session, 'events'>) {
 }
 export function subagentsOf(session: Pick<Session, 'events'>) {
   return eventsOf(session, 'subagent')
+}
+/** Native usage events; `data.observation` is the optional typed view and `data.usage` stays native. */
+export function usageOf(session: Pick<Session, 'events'>) {
+  return eventsOf(session, 'usage')
 }
 /** Unix epoch milliseconds for a native timestamp; absent or unparseable input stays absent. */
 export function millisOf(timestamp: Timestamp | undefined): number | undefined {

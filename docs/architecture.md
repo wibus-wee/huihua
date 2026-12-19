@@ -403,6 +403,14 @@ Only Claude and Codex advertise it; other providers must establish all required 
 
 Alternatives were dropping records without moving their required facts to the provider (loses model and duplicate diagnostics), changing default canonical events (breaks static goldens), or adding a private CLI parser (duplicates format ownership).
 The public methods and agent-session/v1 schema remain compatible.
+
+### Typed usage observations
+
+`src/contracts/usage.ts` owns the optional `UsageObservation` carried by Usage events and facts: normalized token buckets, explicit cache-subset/cumulative/scope semantics, an optional cost with its source, and the untouched native payload.
+The native `data.usage` remains the source of truth; the observation never invents a counter, and invalid values are omitted rather than coerced.
+Providers may attach it additively, so existing `agent-session/v1` serialization and static goldens are unchanged; `usageOf` in the observe entry returns the Usage events with the typed optional field.
+`@huihua/usage` consumes the primitive for the shared Pi/OpenClaw shape while keeping its provider-specific arithmetic.
+Alternatives were per-provider private interfaces (no shared consumer type) or replacing the native payload (loses evidence).
 Codex Usage metadata gains additive provenance when attribution needs a recorded turn context, consistently across delivery modes; default events with only same-record facts retain their original metadata, while evidence-free delivery includes those facts explicitly; native records, sequences and accounting scopes remain preserved.
 Static v1 semantic baselines remain immutable.
 The report schema and token rules remain unchanged, and no dependency is added.
