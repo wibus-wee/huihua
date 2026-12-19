@@ -1,4 +1,5 @@
 import type { RawRecord, SessionEvent, SessionFrame, SessionRef, Timestamp, UsageFact, UsageFactItem } from 'huihua'
+import { usageObservation } from 'huihua/observe'
 
 export interface ReportOptions {
   readonly providers?: readonly string[]
@@ -266,11 +267,26 @@ function project(provider: string, event: UsageFact, session: SessionAccumulator
     cacheAdditional = false
   }
   else if (provider === 'pi' || provider === 'openclaw') {
-    input = value.input
-    output = value.output
-    write = value.cacheWrite
-    read = value.cacheRead
-    total = value.totalTokens
+    // Pi and OpenClaw share the same assistant usage shape; both report
+    // per-response additive counters with cache counters outside input.
+    const observation = usageObservation({
+      native: event.data.usage,
+      tokens: {
+        input: count(value.input, 'input', diagnostics),
+        output: count(value.output, 'output', diagnostics),
+        cacheRead: count(value.cacheRead, 'cache read', diagnostics),
+        cacheWrite: count(value.cacheWrite, 'cache write', diagnostics),
+        total: count(value.totalTokens, 'total', diagnostics),
+      },
+      cacheReadIsSubsetOfInput: false,
+      countersAreCumulative: false,
+      scope: 'response',
+    })
+    input = observation.tokens?.input
+    output = observation.tokens?.output
+    write = observation.tokens?.cacheWrite
+    read = observation.tokens?.cacheRead
+    total = observation.tokens?.total
     if (session.ref.metadata.parentSession !== undefined) {
       diagnostics.add('Pi-style parentSession may carry replayed history; all native message counters are retained and totals are partial.')
       completeScope = false

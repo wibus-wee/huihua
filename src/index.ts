@@ -28,6 +28,8 @@ export { defineProvider } from './contracts/provider.ts'
 export type * from './contracts/session.ts'
 export { SESSION_SCHEMA } from './contracts/session.ts'
 export type * from './contracts/source.ts'
+export type * from './contracts/usage.ts'
+export { usageObservation } from './contracts/usage.ts'
 export {
   conversationOf,
   eventsOf,
@@ -36,6 +38,7 @@ export {
   subagentsOf,
   toolCallsOf,
   toolResultsOf,
+  usageOf,
 } from './observe/index.ts'
 export { createSessionRegistry, SessionRegistry } from './registry.ts'
 export { jsonOf } from './shared/value.ts'
