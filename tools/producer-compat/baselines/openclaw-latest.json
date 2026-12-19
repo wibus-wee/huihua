@@ -667,6 +667,7 @@
   "optionalFieldPaths": [
     "$.decoded.data.tools:array",
     "$.decoded.data.tools[].description:string",
+    "$.decoded.data.tools[].mcpIdentity:null",
     "$.decoded.data.tools[].name:string",
     "$.decoded.data.tools[].parameters.properties.accountId.type:string",
     "$.decoded.data.tools[].parameters.properties.accountId:object",
@@ -813,11 +814,14 @@
     "$.decoded.data.tools[].parameters.type:string",
     "$.decoded.data.tools[].parameters:object",
     "$.decoded.data.tools[]:object",
-    "$.decoded.details.beforeUserIdempotencyKey:string"
+    "$.decoded.details.beforeUserIdempotencyKey:string",
+    "$.decoded.message.usage.cacheTelemetry.state:string",
+    "$.decoded.message.usage.cacheTelemetry:object"
   ],
   "optionalGroupedFieldPaths": [
     "[\"state\",null,null,null,null,null,\"custom\",null]:$.decoded.data.tools:array",
     "[\"state\",null,null,null,null,null,\"custom\",null]:$.decoded.data.tools[].description:string",
+    "[\"state\",null,null,null,null,null,\"custom\",null]:$.decoded.data.tools[].mcpIdentity:null",
     "[\"state\",null,null,null,null,null,\"custom\",null]:$.decoded.data.tools[].name:string",
     "[\"state\",null,null,null,null,null,\"custom\",null]:$.decoded.data.tools[].parameters.properties.accountId.type:string",
     "[\"state\",null,null,null,null,null,\"custom\",null]:$.decoded.data.tools[].parameters.properties.accountId:object",
@@ -964,6 +968,8 @@
     "[\"state\",null,null,null,null,null,\"custom\",null]:$.decoded.data.tools[].parameters.type:string",
     "[\"state\",null,null,null,null,null,\"custom\",null]:$.decoded.data.tools[].parameters:object",
     "[\"state\",null,null,null,null,null,\"custom\",null]:$.decoded.data.tools[]:object",
-    "[\"state\",null,null,null,null,null,\"custom_message\",null]:$.decoded.details.beforeUserIdempotencyKey:string"
+    "[\"state\",null,null,null,null,null,\"custom_message\",null]:$.decoded.details.beforeUserIdempotencyKey:string",
+    "[\"state\",null,null,null,null,null,\"message\",null]:$.decoded.message.usage.cacheTelemetry.state:string",
+    "[\"state\",null,null,null,null,null,\"message\",null]:$.decoded.message.usage.cacheTelemetry:object"
   ]
 }

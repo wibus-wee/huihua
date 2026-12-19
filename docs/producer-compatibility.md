@@ -1167,3 +1167,40 @@ The workflow now excludes `home/.hermes/cache/**` from the evidence artifact, ma
 existing `.cache/**` and `.hermes/installs/**` exclusions; the cache holds derived state, not session
 evidence.
 The next scheduled run confirms the fix.
+
+## December 16-18 compatibility review
+
+Issues #173 (claude), #175 (acp), #177 (openclaw) and #178 (qwen) reported native baseline
+drift in runs [49840789607](https://github.com/wibus-wee/huihua/actions/runs/49840789607),
+[50045104795](https://github.com/wibus-wee/huihua/actions/runs/50045104795) and
+[50285413254](https://github.com/wibus-wee/huihua/actions/runs/50285413254).
+Every affected lane passed discovery, read, snapshot, record/event streams and scenario checks
+before stopping at the native baseline, so the reports do not establish a reader regression.
+No parser mapping, public API or serialized session schema changed.
+
+- **acp/latest (Qwen Code 0.30.6):** `result.models.availableModels[]._meta.channelBaseUrlDigest`
+  is a new optional model-handshake string.
+  Added as optional in `acp-latest`.
+- **claude/latest (2.1.352) and the subagent journey:** `user.brief` is no longer emitted.
+  It was reviewed as required for 2.1.348 and is now optional in `claude-latest` and
+  `claude-subagents-latest`.
+  No Huihua code reads it.
+- **openclaw/latest (2026.12.15):** `decoded.data.tools[].mcpIdentity` (null when no MCP
+  identity is recorded) and `decoded.message.usage.cacheTelemetry` (`state:string` plus the
+  object) are additive writer metadata.
+  They are optional in `openclaw-latest`.
+  The usage payload remains preserved verbatim.
+- **qwen/latest (0.30.6):** the report lists 39 removed paths, all in the `system` record
+  group: the `systemPayload.uiEvent.*` family and the legacy top-level `cwd`, `parentUuid`,
+  `provenance`, `sessionId` and `subtype` fields.
+  The issue truncates the list to the first 20 paths, and 34 removals are identifiable from
+  the checked-in baseline.
+  The remaining 5 are only in the synthetic progress artifact.
+  The lane is intentionally **not** reconciled here rather than accepting a guessed baseline.
+  `uiEvent` fields are writer telemetry (the Qwen reader only reads
+  `systemPayload.customTitle`, `parentSessionId` and `toolCallId`), so the reviewed fix is to
+  make them optional once the complete diff is available.
+- **cline:** producer install/trust failures are environment-blocked, not parser verdicts.
+
+The optional entries are permissive by design: a field that reappears still passes, while a
+new unlisted field still fails for review.
