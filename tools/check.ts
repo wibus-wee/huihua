@@ -12,6 +12,8 @@ run('pnpm', ['--filter', '@huihua/usage', 'run', 'build'])
 run('pnpm', ['run', 'lint'])
 run('pnpm', ['run', 'typecheck'])
 run('pnpm', ['--filter', '@huihua/usage', 'run', 'check'])
+// @huihua/web's build script runs both Vite production bundling and tsc --noEmit.
+run('pnpm', ['--filter', '@huihua/web', 'run', 'build'])
 run('pnpm', ['run', 'knip'])
 await policy()
 await portable()
