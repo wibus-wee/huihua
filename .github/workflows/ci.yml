@@ -1,11 +1,15 @@
 name: quality
 on:
   push:
+    branches: [main]
   pull_request:
   schedule:
     - cron: '0 4 * * 1'
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   check:
     strategy:
@@ -35,5 +39,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+          cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm audit --prod --audit-level=moderate
