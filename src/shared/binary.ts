@@ -3,6 +3,25 @@ import XXH from 'xxhashjs'
 import { Buffer } from '#bytes'
 
 import { SessionError } from '../contracts/diagnostic.ts'
+import { positiveLimit } from '../contracts/provider.ts'
+
+const DEFAULT_MAX_DECOMPRESSED_BYTES = 512 * 1024 * 1024
+const DEFAULT_MAX_COMPRESSION_RATIO = 100
+const DEFAULT_RATIO_GRACE_BYTES = 1024 * 1024
+const MAX_SKIPPABLE_FRAMES = 1024
+
+export interface ZstdLimits {
+  readonly maxDecompressedBytes?: number
+  readonly maxCompressionRatio?: number
+  readonly ratioGraceBytes?: number
+}
+
+function nonNegativeLimit(value: number | undefined, fallback: number): number {
+  const limit = value ?? fallback
+  if (!Number.isSafeInteger(limit) || limit < 0)
+    throw new RangeError('resource limits must be non-negative safe integers')
+  return limit
+}
 
 /**
  * Adapter for the established pure-JS XXH64 implementation; no hashing algorithm lives here.
@@ -23,8 +42,13 @@ class ByteReader {
   readonly #source: AsyncIterator<Buffer>
   #chunk: Buffer = Buffer.alloc(0)
   #offset = 0
+  #bytesRead = 0
   constructor(source: AsyncIterable<Buffer>) {
     this.#source = source[Symbol.asyncIterator]()
+  }
+
+  get bytesRead(): number {
+    return this.#bytesRead
   }
 
   async read(size: number, eof = false): Promise<Buffer | undefined> {
@@ -47,6 +71,7 @@ class ByteReader {
       const take = Math.min(size - count, this.#chunk.length - this.#offset)
       parts.push(this.#chunk.subarray(this.#offset, this.#offset + take))
       this.#offset += take
+      this.#bytesRead += take
       count += take
     }
     return Buffer.concat(parts, size)
@@ -59,9 +84,15 @@ class ByteReader {
 /** Validate frame headers before the decoder allocates a window. Feed one bounded block at a time. */
 export async function* zstdChunks(
   source: AsyncIterable<Buffer>,
+  limits: ZstdLimits = {},
 ): AsyncGenerator<Buffer> {
+  const maxDecompressed = BigInt(positiveLimit(limits.maxDecompressedBytes, DEFAULT_MAX_DECOMPRESSED_BYTES))
+  const maxRatio = BigInt(positiveLimit(limits.maxCompressionRatio, DEFAULT_MAX_COMPRESSION_RATIO))
+  const ratioGrace = BigInt(nonNegativeLimit(limits.ratioGraceBytes, DEFAULT_RATIO_GRACE_BYTES))
   const { Decompress } = await import('fzstd')
   const reader = new ByteReader(source)
+  let totalDecodedBytes = 0n
+  let skippableFrames = 0
   try {
     for (;;) {
       const magic = await reader.read(4, true)
@@ -69,6 +100,12 @@ export async function* zstdChunks(
         return
       const code = magic.readUInt32LE()
       if ((code & 0xFFFFFFF0) === 0x184D2A50) {
+        if (++skippableFrames > MAX_SKIPPABLE_FRAMES) {
+          throw new SessionError(
+            'CorruptedSession',
+            'Zstandard skippable frame count exceeds limit',
+          )
+        }
         let remaining = (await reader.read(4))!.readUInt32LE()
         while (remaining) {
           const take = Math.min(remaining, 65536)
@@ -118,14 +155,43 @@ export async function* zstdChunks(
           'Zstandard window exceeds 32 MiB or declared frame size exceeds 4 GiB',
         )
       }
+      if (sizeBytes > 0 && totalDecodedBytes + contentSize > maxDecompressed) {
+        throw new SessionError(
+          'CorruptedSession',
+          `Zstandard decompressed size exceeds ${maxDecompressed} bytes`,
+        )
+      }
       const hash = new ContentHash()
       const output: Buffer[] = []
       let decodedSize = 0n
       const decoder = new Decompress((data) => {
         if (data.length) {
+          const length = BigInt(data.length)
+          decodedSize += length
+          totalDecodedBytes += length
+          if (sizeBytes > 0 && decodedSize > contentSize) {
+            throw new SessionError(
+              'CorruptedSession',
+              'Zstandard decoded size exceeds declared frame content size',
+            )
+          }
+          if (totalDecodedBytes > maxDecompressed) {
+            throw new SessionError(
+              'CorruptedSession',
+              `Zstandard decompressed size exceeds ${maxDecompressed} bytes`,
+            )
+          }
+          if (
+            totalDecodedBytes > ratioGrace
+            && totalDecodedBytes > BigInt(reader.bytesRead) * maxRatio
+          ) {
+            throw new SessionError(
+              'CorruptedSession',
+              `Zstandard compression ratio exceeds ${maxRatio}:1`,
+            )
+          }
           const block = Buffer.from(data)
           hash.update(block)
-          decodedSize += BigInt(block.length)
           output.push(block)
         }
       })
@@ -134,6 +200,8 @@ export async function* zstdChunks(
           decoder.push(data, final)
         }
         catch (error) {
+          if (error instanceof SessionError)
+            throw error
           throw new SessionError(
             'CorruptedSession',
             'invalid Zstandard block',
