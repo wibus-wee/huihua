@@ -43,6 +43,7 @@ interface ViewerState {
   readonly view: SessionView | undefined
   readonly inspectorSequence: number | undefined
   readonly inspectorRecord: RawRecordEnvelope | undefined
+  readonly inspectorTrigger: HTMLElement | undefined
   readonly status: string | undefined
   readonly error: string | undefined
 
@@ -51,7 +52,7 @@ interface ViewerState {
   mountEntries: (entries: readonly { path: string, blob: Blob }[]) => Promise<void>
   reset: () => Promise<void>
   selectSession: (ref: SessionRef) => Promise<void>
-  inspectEvent: (sequence: number) => void
+  inspectEvent: (sequence: number, trigger?: HTMLElement) => void
   closeInspector: () => void
   exportSession: () => Promise<void>
 }
@@ -145,6 +146,7 @@ export const useViewer = create<ViewerState>()((set, get) => {
     view: undefined,
     inspectorSequence: undefined,
     inspectorRecord: undefined,
+    inspectorTrigger: undefined,
     status: undefined,
     error: undefined,
 
@@ -167,6 +169,7 @@ export const useViewer = create<ViewerState>()((set, get) => {
           view: undefined,
           inspectorSequence: undefined,
           inspectorRecord: undefined,
+          inspectorTrigger: undefined,
           scanDone: false,
           scanning: true,
           status: `Scanning ${summary.files} files (${(summary.bytes / 1024 / 1024).toFixed(1)} MiB)…`,
@@ -215,6 +218,7 @@ export const useViewer = create<ViewerState>()((set, get) => {
         view: undefined,
         inspectorSequence: undefined,
         inspectorRecord: undefined,
+        inspectorTrigger: undefined,
         status: undefined,
         error: undefined,
       })
@@ -236,6 +240,7 @@ export const useViewer = create<ViewerState>()((set, get) => {
         },
         inspectorSequence: undefined,
         inspectorRecord: undefined,
+        inspectorTrigger: undefined,
         status: `Opening ${ref.id}…`,
       })
       try {
@@ -270,8 +275,8 @@ export const useViewer = create<ViewerState>()((set, get) => {
       }
     },
 
-    inspectEvent(sequence) {
-      set({ inspectorSequence: sequence, inspectorRecord: undefined })
+    inspectEvent(sequence, trigger) {
+      set({ inspectorSequence: sequence, inspectorRecord: undefined, inspectorTrigger: trigger })
       const { view } = get()
       const row = view?.rows.find(item => item.event.sequence === sequence)
       if (view === undefined || row === undefined)
@@ -286,7 +291,7 @@ export const useViewer = create<ViewerState>()((set, get) => {
     },
 
     closeInspector() {
-      set({ inspectorSequence: undefined, inspectorRecord: undefined })
+      set({ inspectorSequence: undefined, inspectorRecord: undefined, inspectorTrigger: undefined })
     },
 
     async exportSession() {

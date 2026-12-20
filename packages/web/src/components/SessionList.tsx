@@ -29,6 +29,7 @@ export function SessionList() {
               key={`${ref.provider}:${ref.id}`}
               type="button"
               className={`session-item ${selected ? 'selected' : ''}`}
+              aria-current={selected ? 'true' : undefined}
               onClick={() => void selectSession(ref)}
             >
               <div className="session-item-top">
@@ -51,10 +52,14 @@ export function SessionList() {
         <div className="failures">
           <div className="sidebar-head">Scan failures</div>
           {failures.map((failure, index) => (
-            <div key={index} className="failure-item" title={failure.message}>
-              <span className="badge fail">{failure.provider}</span>
-              <span className="failure-path">{failure.source?.path ?? 'provider'}</span>
-            </div>
+            <details key={index} className="failure-item">
+              <summary className="failure-summary">
+                <span className="badge fail">{failure.provider}</span>
+                <span className="failure-path">{failure.source?.path ?? 'provider'}</span>
+                <span className="failure-chevron" aria-hidden="true" />
+              </summary>
+              <div className="failure-message">{failure.message}</div>
+            </details>
           ))}
         </div>
       )}

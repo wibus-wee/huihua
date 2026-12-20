@@ -38,6 +38,15 @@ button {
 button:hover {
   border-color: var(--accent);
 }
+button:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.timeline:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 
 code {
   background: var(--panel);
@@ -159,6 +168,9 @@ code {
 .session-item.selected {
   background: rgba(88, 166, 255, 0.12);
 }
+.session-item:focus-visible {
+  outline-offset: -2px;
+}
 .session-item-top {
   align-items: center;
   display: flex;
@@ -190,17 +202,49 @@ code {
   overflow-y: auto;
 }
 .failure-item {
+  border-bottom: 1px solid var(--border);
+}
+.failure-summary {
   align-items: center;
+  cursor: pointer;
   display: flex;
   gap: 8px;
-  padding: 4px 12px;
+  list-style: none;
+  padding: 5px 12px;
+}
+.failure-summary::-webkit-details-marker {
+  display: none;
+}
+.failure-summary:hover {
+  background: var(--panel);
+}
+.failure-summary:focus-visible {
+  outline-offset: -2px;
 }
 .failure-path {
   color: var(--dim);
+  flex: 1;
   font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.failure-chevron {
+  color: var(--dim);
+  flex-shrink: 0;
+}
+.failure-chevron::before {
+  content: '▸';
+}
+.failure-item[open] .failure-chevron::before {
+  content: '▾';
+}
+.failure-message {
+  color: var(--red);
+  font-size: 11px;
+  padding: 0 12px 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* Badges & chips */
@@ -246,10 +290,36 @@ code {
   padding: 8px 14px;
 }
 .row {
+  align-items: flex-start;
+  display: flex;
+  gap: 6px;
   padding: 4px 0;
+}
+.row-content {
+  flex: 1;
+  min-width: 0;
+}
+.row-inspect {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--dim);
+  flex-shrink: 0;
+  font-size: 11px;
+  padding: 6px 8px;
+  white-space: nowrap;
+}
+.row-inspect:hover {
+  border-color: var(--accent);
+  color: var(--fg);
 }
 .row.selected .card {
   border-color: var(--accent);
+}
+.row.selected .row-inspect {
+  background: rgba(88, 166, 255, 0.12);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .card {
@@ -260,10 +330,26 @@ code {
 }
 .card-head {
   align-items: center;
-  cursor: pointer;
   display: flex;
   gap: 8px;
   padding: 7px 12px;
+}
+button.card-head {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  width: 100%;
+}
+button.card-head:hover {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: transparent;
+}
+button.card-head:focus-visible {
+  outline-offset: -2px;
 }
 .card-body {
   border-top: 1px solid var(--border);
@@ -272,7 +358,8 @@ code {
 .card.user .badge { color: var(--green); }
 .card.assistant .badge { color: var(--accent); }
 .card.muted { opacity: 0.75; }
-.card.compact .card-head { padding: 4px 12px; }
+.card.compact .card-head,
+.card.compact button.card-head { padding: 4px 12px; }
 .card.compact .tool-summary { font-size: 12px; }
 .card.error { border-color: var(--red); }
 .card.nested { margin-left: 24px; }
