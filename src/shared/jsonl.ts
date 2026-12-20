@@ -3,6 +3,7 @@ import { fs } from '#fs'
 
 import { SessionError } from '../contracts/diagnostic.ts'
 import type { ReadOptions } from '../contracts/provider.ts'
+import type { ZstdLimits } from './binary.ts'
 import { ioError, positiveLimit } from './paths.ts'
 import { parseNative } from './value.ts'
 
@@ -29,7 +30,12 @@ async function* chunks(
   compressed: boolean,
   signal?: AbortSignal,
   readSize = 262144,
+  zstdOptions?: ZstdLimits,
 ): AsyncGenerator<Buffer> {
+  if (zstdOptions?.maxDecompressedBytes !== undefined)
+    positiveLimit(zstdOptions.maxDecompressedBytes, 512 * 1024 * 1024)
+  if (zstdOptions?.maxCompressionRatio !== undefined)
+    positiveLimit(zstdOptions.maxCompressionRatio, 100)
   const decode = compressed ? (await import('./binary.ts')).zstdChunks : undefined
   signal?.throwIfAborted()
   const source = fs.readStream(path, {
@@ -41,7 +47,7 @@ async function* chunks(
       yield* asBuffers(source, signal)
       return
     }
-    yield* decode(asBuffers(source, signal))
+    yield* decode(asBuffers(source, signal), zstdOptions)
   }
   catch (error) {
     if (signal?.aborted)
@@ -83,7 +89,7 @@ export function jsonLines(
   compressed: boolean,
   options: ReadOptions = {},
 ): AsyncGenerator<NativeLine> {
-  return jsonLinesFrom(chunks(path, compressed, options.signal), options)
+  return jsonLinesFrom(chunks(path, compressed, options.signal, 262144, options), options)
 }
 /** Shared bounded framing for files and caller-owned byte streams. */
 export async function* jsonLinesFrom(

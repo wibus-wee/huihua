@@ -59,7 +59,7 @@ const sqlite = sqliteStoreProvider({
         async function* bytes() {
           yield encoded
         }
-        for await (const chunk of zstdChunks(bytes())) {
+        for await (const chunk of zstdChunks(bytes(), options)) {
           options.signal?.throwIfAborted()
           size += chunk.length
           if (size > positiveLimit(options.maxRecordBytes, 16 * 1024 * 1024))
