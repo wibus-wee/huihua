@@ -1,31 +1,13 @@
 import * as Comlink from 'comlink'
-import type { Diagnostic, ScanEvent, ScanFailure, SessionEvent, SessionFrame, SessionRef } from 'huihua/browser'
+import type { ScanEvent, ScanFailure, SessionFrame, SessionRef } from 'huihua/browser'
 import { millisOf } from 'huihua/browser'
 import { create } from 'zustand'
 
 import type { HuihuaWorkerApi, MountSummary, RawRecordEnvelope } from './huihua.worker.ts'
+import type { SessionView, SessionViewAccumulator, TimelineRow } from './session-view.ts'
+import { createSessionViewAccumulator } from './session-view.ts'
 
-/** One rendered timeline row: a single event, or a tool call paired with its result. */
-export interface TimelineRow {
-  readonly key: string
-  readonly event: SessionEvent
-  readonly result?: SessionEvent
-}
-
-export interface SessionView {
-  readonly ref: SessionRef
-  readonly readMode: 'incremental' | 'buffered'
-  readonly done: boolean
-  readonly rows: readonly TimelineRow[]
-  readonly diagnostics: readonly Diagnostic[]
-  /** diagnostics grouped by code, for the collapsed footer bar */
-  readonly diagnosticCounts: ReadonlyMap<string, number>
-  /** Late-arriving metadata patches, merged as they stream in. */
-  readonly title: string | undefined
-  readonly workspace: SessionRef['workspace']
-  readonly usageCount: number
-  readonly openError: string | undefined
-}
+export type { TimelineRow }
 
 interface MountedFile {
   readonly path: string
@@ -76,64 +58,8 @@ function walWarningsFor(refs: readonly { ref: SessionRef, displayPath: string }[
   return warnings
 }
 
-/**
- * Rebuilds timeline rows from events: each tool_call row absorbs its tool_result so a
- * call renders as one expandable card. Unpaired results keep their own row.
- */
-function pairRows(events: readonly SessionEvent[]): TimelineRow[] {
-  const resultsByCallId = new Map<string, SessionEvent>()
-  for (const event of events) {
-    if (event.type === 'tool_result' && event.data.callId !== undefined)
-      resultsByCallId.set(event.data.callId, event)
-  }
-  const pairedResults = new Set<SessionEvent>()
-  const rows: TimelineRow[] = []
-  for (const event of events) {
-    if (event.type === 'tool_call' && event.data.callId !== undefined) {
-      const result = resultsByCallId.get(event.data.callId)
-      if (result !== undefined) {
-        pairedResults.add(result)
-        rows.push({ key: `e${event.sequence}`, event, result })
-        continue
-      }
-    }
-    if (event.type === 'tool_result' && pairedResults.has(event))
-      continue
-    rows.push({ key: `e${event.sequence}`, event })
-  }
-  return rows
-}
-
 export const useViewer = create<ViewerState>()((set, get) => {
-  function applyFrames(view: SessionView, frames: readonly SessionFrame[]): SessionView {
-    const events = view.rows.map(row => row.event)
-    const flat = [...events]
-    const diagnostics = [...view.diagnostics]
-    let title = view.title
-    let workspace = view.workspace
-    let usageCount = view.usageCount
-    for (const frame of frames) {
-      if (frame.type === 'event') {
-        flat.push(frame.event)
-        if (frame.event.type === 'usage')
-          usageCount += 1
-      }
-      else if (frame.type === 'diagnostic') {
-        diagnostics.push(frame.diagnostic)
-      }
-      else if (frame.type === 'metadata') {
-        if (frame.patch.title !== undefined)
-          title = frame.patch.title
-        if (frame.patch.workspace !== undefined)
-          workspace = frame.patch.workspace
-      }
-      // record frames stay worker-side; the inspector fetches them on demand.
-    }
-    const diagnosticCounts = new Map<string, number>()
-    for (const d of diagnostics)
-      diagnosticCounts.set(d.code, (diagnosticCounts.get(d.code) ?? 0) + 1)
-    return { ...view, rows: pairRows(flat), diagnostics, diagnosticCounts, title, workspace, usageCount }
-  }
+  let activeAccumulator: SessionViewAccumulator | undefined
 
   return {
     mount: undefined,
@@ -160,6 +86,7 @@ export const useViewer = create<ViewerState>()((set, get) => {
       try {
         const summary = await worker.mount(entries.map(entry => ({ path: entry.path, blob: entry.blob })))
         const mountedPaths = new Set(entries.map(entry => entry.path))
+        activeAccumulator = undefined
         set({
           mount: summary,
           mountedFiles: entries.map(entry => ({ path: entry.path, size: entry.blob.size })),
@@ -207,6 +134,7 @@ export const useViewer = create<ViewerState>()((set, get) => {
 
     async reset() {
       await worker.dispose()
+      activeAccumulator = undefined
       set({
         mount: undefined,
         mountedFiles: [],
@@ -225,19 +153,10 @@ export const useViewer = create<ViewerState>()((set, get) => {
     },
 
     async selectSession(ref) {
+      const accumulator = createSessionViewAccumulator(ref)
+      activeAccumulator = accumulator
       set({
-        view: {
-          ref,
-          readMode: 'incremental',
-          done: false,
-          rows: [],
-          diagnostics: [],
-          diagnosticCounts: new Map(),
-          title: ref.title,
-          workspace: ref.workspace,
-          usageCount: 0,
-          openError: undefined,
-        },
+        view: accumulator.view,
         inspectorSequence: undefined,
         inspectorRecord: undefined,
         inspectorTrigger: undefined,
@@ -245,20 +164,20 @@ export const useViewer = create<ViewerState>()((set, get) => {
       })
       try {
         const opened = await worker.open(ref)
-        set(state => state.view === undefined || state.view.ref !== ref
+        set(state => state.view === undefined || state.view.ref !== ref || activeAccumulator !== accumulator
           ? state
           : {
               view: { ...state.view, readMode: opened.readMode },
               status: `Reading ${ref.id}…`,
             })
         await worker.read(Comlink.proxy((frames: readonly SessionFrame[]) => {
-          set(state => state.view === undefined || state.view.ref !== ref
+          set(state => state.view === undefined || state.view.ref !== ref || activeAccumulator !== accumulator
             ? state
             : {
-                view: applyFrames(state.view, frames),
+                view: accumulator.applyFrames(state.view, frames),
               })
         }))
-        set(state => state.view === undefined || state.view.ref !== ref
+        set(state => state.view === undefined || state.view.ref !== ref || activeAccumulator !== accumulator
           ? state
           : {
               view: { ...state.view, done: true },
@@ -267,7 +186,7 @@ export const useViewer = create<ViewerState>()((set, get) => {
       }
       catch (error) {
         set(state => ({
-          view: state.view === undefined || state.view.ref !== ref
+          view: state.view === undefined || state.view.ref !== ref || activeAccumulator !== accumulator
             ? state.view
             : { ...state.view, done: true, openError: error instanceof Error ? error.message : String(error) },
           status: undefined,
