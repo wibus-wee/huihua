@@ -101,9 +101,10 @@ explains the read-only SQLite boundary.
 pnpm-lock.yaml is the only dependency lockfile.
 The registry is fixed in pnpm-workspace.yaml.
 Its packages workspace contains the derivative
-private Usage CLI, which depends on Huihua through workspace:* and imports only public exports.
+private Usage CLI (`@huihua/usage`) and web viewer (`@huihua/web`), both of which depend on Huihua through workspace:* and import only public exports.
 Building the Usage package first builds its Huihua dependency; root builds and releases remain scoped to the library.
-The repository check builds and validates both packages.
+The repository check (`pnpm check`) builds and validates `huihua`, `@huihua/usage`, and `@huihua/web` (typecheck and Vite build).
+You can also validate `@huihua/web` directly with `pnpm --filter @huihua/web run check` and `pnpm --filter @huihua/web run build` after `pnpm run build`.
 docs/architecture.md owns the workspace decision and executable policy checks its boundary.
 All locked sources need registry integrity metadata; git/local sources fail validation.
 Installed dependency licenses and install scripts are checked through pnpm's inventory and package

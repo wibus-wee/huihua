@@ -132,7 +132,18 @@ export async function policy(): Promise<void> {
   assert(codexHarness.includes('assertCodexRead(store, session)'))
 
   const workspacePackages = parseAllDocuments(await readFile('pnpm-workspace.yaml', 'utf8'))[0]!.toJS() as { packages: string[] }
-  assert.deepEqual(workspacePackages.packages, ['packages/*'], 'the standalone usage CLI is the only workspace package')
+  assert.deepEqual(workspacePackages.packages, ['packages/*'], 'private workspace packages live under packages/*')
+  const webPackage = JSON.parse(await readFile('packages/web/package.json', 'utf8')) as {
+    name: string
+    private?: boolean
+    dependencies: Record<string, string>
+    scripts: Record<string, string>
+  }
+  assert.equal(webPackage.name, '@huihua/web')
+  assert.equal(webPackage.private, true, 'web viewer workspace package must stay private')
+  assert.deepEqual(webPackage.dependencies, { huihua: 'workspace:*' }, 'web viewer must consume only Huihua public package API')
+  assert.equal(webPackage.scripts.build, 'vite build && tsc --noEmit')
+  assert.equal(webPackage.scripts.check, 'tsc --noEmit')
   const usagePackage = JSON.parse(await readFile('packages/usage/package.json', 'utf8')) as {
     name: string
     dependencies: Record<string, string>
@@ -317,6 +328,7 @@ export async function policy(): Promise<void> {
     throw new Error('missing pnpm lockfile graph')
   let projectGraphFound = false
   let usageImporterFound = false
+  let webImporterFound = false
   for (const document of documents) {
     if (document.errors.length)
       throw new Error(`invalid pnpm lockfile: ${document.errors[0]!.message}`)
@@ -354,11 +366,20 @@ export async function policy(): Promise<void> {
         throw new Error('duplicate usage CLI workspace importer')
       usageImporterFound = true
     }
+    const webImporter = lock.importers['packages/web']
+    if (webImporter?.dependencies?.huihua?.specifier === 'workspace:*'
+      && webImporter.dependencies.huihua.version === 'link:../..') {
+      if (webImporterFound)
+        throw new Error('duplicate web viewer workspace importer')
+      webImporterFound = true
+    }
   }
   if (!projectGraphFound)
     throw new Error('missing pnpm project graph')
   if (!usageImporterFound)
     throw new Error('missing pinned pnpm importer for the usage CLI workspace package')
+  if (!webImporterFound)
+    throw new Error('missing pinned pnpm importer for the web viewer workspace package')
   const config = parseAllDocuments(await readFile('pnpm-workspace.yaml', 'utf8'))[0]!.toJS() as {
     registry: string
     allowBuilds: Record<string, boolean>

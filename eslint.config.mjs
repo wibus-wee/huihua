@@ -1,7 +1,7 @@
 import { defineConfig } from 'eslint-config-hyoban'
 
 export default defineConfig({
-  ignores: ['fixtures/**', 'dist/**', 'pnpm-lock.yaml'],
+  ignores: ['fixtures/**', '**/dist/**', 'pnpm-lock.yaml'],
   react: false,
   vue: false,
   // The repository uses Node's built-in test runner, not Vitest.
