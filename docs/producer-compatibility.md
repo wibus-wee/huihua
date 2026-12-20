@@ -1204,3 +1204,57 @@ No parser mapping, public API or serialized session schema changed.
 
 The optional entries are permissive by design: a field that reappears still passes, while a
 new unlisted field still fails for review.
+
+## December 20 compatibility review
+
+The [December 20 run](https://github.com/wibus-wee/huihua/actions/runs/50615889570)
+reported six latest-lane failures; every pinned lane and the other latest lanes passed.
+fx, qwen, droid and claude passed scan, read, snapshot, records and events before stopping at
+the native baseline. acp stopped at the producer request ledger and cline at producer startup.
+No parser mapping, public API or serialized session schema changed.
+
+- **fx/latest (0.0.21):** the v2 journal adds one `sent_rules` item carrying the workspace root,
+  instructions and copy metadata.
+  Like `toolbox_menu`, it stays unknown evidence with one
+  `PartialParse` diagnostic rather than incident or message semantics. `model_call` also gains
+  nullable `data.failure_detail` and `data.routed_model` writer telemetry.
+  `fx-latest` records the new paths, unknown ceiling and diagnostic binding.
+- **claude/latest (2.1.353):** user tool-result rows add `toolResultParts` (an array of objects
+  with `kind:string` and `length:number`).
+  It is additive writer metadata; no Huihua reader
+  reads it and message content is unchanged.
+  Both `claude-latest` and
+  `claude-subagents-latest` accept only those exact field/type paths as optional, so captures
+  with or without the field still pass.
+- **qwen/latest (0.30.8):** the full #178 diff is now available.
+  The 39 grouped removed paths
+  belong to the older role-less `system` record group, including `systemPayload.uiEvent.*`
+  and the `cwd`, `parentUuid`, `provenance`, `sessionId`, `subtype` envelope fields.
+  Current 0.30.8 writes the permission context snapshot as a `system` record with a user
+  `message.parts` payload, which is already covered by the `system,user` group.
+  Those paths move to the optional lists in `qwen-latest`; the Qwen reader still maps the
+  surviving snapshot and usage fields, and all four read surfaces passed.
+- **droid/latest (1.38.0):** two new `agent_turn_figures` records carry token usage, child
+  usage, tool-call counts, duration, CLI version and turn id.
+  They remain unknown evidence with
+  two `PartialParse` diagnostics, like `agent_turn_outcome`; `droid-latest` records the
+  observed paths and raises only those unknown/diagnostic ceilings.
+  No usage fact is synthesized
+  from these records.
+- **acp/latest (Qwen Code 0.30.8):** the ACP agent now runs follow-up prompt-suggestion
+  generation after a turn, adding a second nonessential `/v1/messages` request.
+  The isolated
+  `.qwen/settings.json` disables it with the documented `ui.enableFollowupSuggestions: false`
+  setting, so the request ledger still requires exactly one model request and each queued
+  exchange stays audited.
+  The handshake also adds `result.agentCapabilities.sessionCapabilities`
+  entries `.close`, `.delete` and `.fork`; those exact object paths are recorded in
+  `acp-latest`.
+- **cline/latest (3.0.77):** the CLI refuses a fresh workspace with
+  `... is not a trusted folder ... set CLINE_TRUST_WORKSPACE=1`.
+  The harness now passes that
+  documented environment flag to its isolated synthetic workspace; trust only allows the
+  producer to start and does not alter inventory, baseline or reader assertions.
+
+The 2026-12-20 index issue #184 and earlier per-lane incidents #173–#178, #181 and #182 are
+superseded by this review once the restored matrix passes.

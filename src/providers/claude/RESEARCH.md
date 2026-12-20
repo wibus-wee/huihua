@@ -394,3 +394,16 @@ The same capture adds `toolLimits.tools` on child user, attachment and assistant
 The observed array contains only `"*"` and accompanies subagent-scoped rows; it is writer metadata about available tools, not a permission decision or conversation content.
 Huihua already retains the complete native rows, so no reader mapping changes.
 Only the exact observed field/type paths and unknown-count ceilings enter the latest baselines; child `toolUseResult.adviceNotes` remains the narrower optional path reviewed earlier.
+
+## December 20: toolResultParts writer metadata
+
+The [December 20 run](https://github.com/wibus-wee/huihua/actions/runs/50615889570)
+kept Claude Code 2.1.353 captures failing at the native baseline after all four
+read surfaces passed.
+User tool-result rows add `toolResultParts`, an array of
+objects with `kind:string` and `length:number`.
+This is additive writer metadata about persisted tool-result parts; no Huihua
+reader reads it and message content is unchanged.
+Allow only the observed field/type paths as optional in both the latest and
+latest-subagent baselines; captures with or without the field remain accepted,
+and any other field or type still fails review.

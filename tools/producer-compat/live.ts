@@ -82,6 +82,8 @@ async function main(): Promise<void> {
     const config = join(home, '.cline/data/settings')
     await mkdir(config, { recursive: true })
     await writeFile(join(config, 'providers.json'), JSON.stringify({ version: 1, lastUsedProvider: 'anthropic', modes: {}, providers: { anthropic: { settings: { provider: 'anthropic', model: 'claude-sonnet-4-5', protocol: 'anthropic', client: 'anthropic', baseUrl: `${base}/v1`, apiKey: 'synthetic-test-key', maxTokens: 1024, contextWindow: 200000 }, updatedAt: new Date().toISOString(), tokenSource: 'manual' } } }))
+    // The workspace is a fresh synthetic directory, never a user checkout; acknowledge trust so the isolated first-turn capture can run.
+    Object.assign(env, { CLINE_TRUST_WORKSPACE: '1' })
     args = ['--json', '--provider', 'anthropic', '--model', 'claude-sonnet-4-5', '--auto-approve', 'false', '--retries', '1', '--timeout', '45']
   }
   if (provider === 'deepseek') {

@@ -59,3 +59,21 @@ No third-party behavior claim is used.
 These are synthetic official-writer captures, not a universal format specification.
 Production mapping and public APIs are unchanged.
 See the [capture review](../../../docs/producer-compatibility.md#october-22-compatibility-review) for replay scope and remaining limits.
+
+## December 20 latest baseline: role-less system group removed
+
+The [December 20 run](https://github.com/wibus-wee/huihua/actions/runs/50615889570)
+exercised Qwen Code 0.30.8.
+The 39 grouped paths removed since the pinned
+capture are the complete old role-less `system` record group: its
+`systemPayload.uiEvent.*` telemetry and top-level `cwd`, `parentUuid`,
+`provenance`, `sessionId`, `subtype` envelope fields.
+The current capture writes only the `system` permission-context snapshot with
+a user `message.parts` payload, already represented by the `system,user`
+group, plus unchanged user and assistant records.
+
+These paths move from required to optional in `qwen-latest`, so both the old
+and new latest shapes pass while future unlisted fields still fail.
+The reader
+still maps the surviving snapshot and usage fields, and scan, read, snapshot,
+record and event checks all passed before the baseline.

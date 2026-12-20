@@ -36,7 +36,7 @@ async function main(): Promise<void> {
     progress.stage = 'producer'
     if (provider === 'acp') {
       await mkdir(join(home, '.qwen'))
-      await writeFile(join(home, '.qwen/settings.json'), JSON.stringify({ $version: 4, modelProviders: { anthropic: [{ id: 'claude-sonnet-4-5', envKey: 'ANTHROPIC_API_KEY', baseUrl: base }] }, telemetry: { enabled: false }, general: { enableAutoUpdate: false } }))
+      await writeFile(join(home, '.qwen/settings.json'), JSON.stringify({ $version: 4, modelProviders: { anthropic: [{ id: 'claude-sonnet-4-5', envKey: 'ANTHROPIC_API_KEY', baseUrl: base }] }, telemetry: { enabled: false }, general: { enableAutoUpdate: false }, ui: { enableFollowupSuggestions: false } }))
       await captureAcp(resolve(required('PRODUCER_BIN')), workspace, env, root, marker)
     }
     else {
