@@ -1,6 +1,6 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { ContentBlock } from 'huihua/browser'
-import { useId, useRef, useState } from 'react'
+import { memo, useId, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
@@ -246,8 +246,7 @@ function EventCard({ row }: { row: TimelineRow }) {
 
 function TimelineRowItem({ row }: { row: TimelineRow }) {
   const inspectEvent = useViewer(state => state.inspectEvent)
-  const inspectorSequence = useViewer(state => state.inspectorSequence)
-  const selected = inspectorSequence === row.event.sequence
+  const selected = useViewer(state => state.inspectorSequence === row.event.sequence)
   if (row.event.type === 'usage')
     return null
   return (
@@ -271,6 +270,8 @@ function TimelineRowItem({ row }: { row: TimelineRow }) {
     </div>
   )
 }
+
+const MemoizedTimelineRowItem = memo(TimelineRowItem)
 
 export function Timeline() {
   const view = useViewer(state => state.view)
@@ -310,7 +311,7 @@ export function Timeline() {
                 data-index={item.index}
                 style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${item.start}px)` }}
               >
-                <TimelineRowItem row={row} />
+                <MemoizedTimelineRowItem row={row} />
               </div>
             )
           })}
