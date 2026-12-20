@@ -1,11 +1,12 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { ContentBlock } from 'huihua/browser'
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
 import type { TimelineRow } from '../store.ts'
 import { useViewer } from '../store.ts'
+import { CollapsibleCard } from './CollapsibleCard.tsx'
 
 function textOf(blocks: readonly ContentBlock[]): string {
   return blocks
@@ -46,7 +47,6 @@ function DiffView({ diff }: { diff: string }) {
 }
 
 function ToolCallCard({ row }: { row: TimelineRow }) {
-  const [open, setOpen] = useState(false)
   const call = row.event
   const result = row.result
   if (call.type !== 'tool_call')
@@ -59,28 +59,26 @@ function ToolCallCard({ row }: { row: TimelineRow }) {
       : jsonPreview(args)
   const isError = result !== undefined && result.type === 'tool_result' && result.data.isError
   return (
-    <div className={`card tool ${isError ? 'error' : ''}`}>
-      <div className="card-head" onClick={() => setOpen(!open)}>
-        <span className="badge">tool</span>
-        <span className="tool-name">{call.data.toolName}</span>
-        <span className="tool-summary">{summary}</span>
-        {isError && <span className="badge fail">error</span>}
-        <span className="chevron">{open ? '▾' : '▸'}</span>
-      </div>
-      {open && (
-        <div className="card-body">
-          <JsonBlock value={args} />
-          {result !== undefined && result.type === 'tool_result' && (
-            <JsonBlock value={result.data.result} />
-          )}
-        </div>
+    <CollapsibleCard
+      className={`card tool ${isError ? 'error' : ''}`}
+      header={(
+        <>
+          <span className="badge">tool</span>
+          <span className="tool-name">{call.data.toolName}</span>
+          <span className="tool-summary">{summary}</span>
+          {isError && <span className="badge fail">error</span>}
+        </>
       )}
-    </div>
+    >
+      <JsonBlock value={args} />
+      {result !== undefined && result.type === 'tool_result' && (
+        <JsonBlock value={result.data.result} />
+      )}
+    </CollapsibleCard>
   )
 }
 
 function EventCard({ row }: { row: TimelineRow }) {
-  const [open, setOpen] = useState(false)
   const event = row.event
   switch (event.type) {
     case 'user_message':
@@ -106,142 +104,170 @@ function EventCard({ row }: { row: TimelineRow }) {
       )
     case 'reasoning':
       return (
-        <div className="card muted">
-          <div className="card-head" onClick={() => setOpen(!open)}>
-            <span className="badge">reasoning</span>
-            <span className="tool-summary">{event.data.summary ?? event.data.text?.slice(0, 120) ?? ''}</span>
-            <span className="chevron">{open ? '▾' : '▸'}</span>
-          </div>
-          {open && (
-            <div className="card-body dim">
-              {event.data.text ?? <JsonBlock value={event.data.encrypted ?? event.data.summary} />}
-            </div>
+        <CollapsibleCard
+          className="card muted"
+          bodyClassName="dim"
+          header={(
+            <>
+              <span className="badge">reasoning</span>
+              <span className="tool-summary">{event.data.summary ?? event.data.text?.slice(0, 120) ?? ''}</span>
+            </>
           )}
-        </div>
+        >
+          {event.data.text ?? <JsonBlock value={event.data.encrypted ?? event.data.summary} />}
+        </CollapsibleCard>
       )
     case 'tool_call':
       return <ToolCallCard row={row} />
     case 'tool_result':
       return (
-        <div className={`card tool ${event.data.isError ? 'error' : ''}`}>
-          <div className="card-head" onClick={() => setOpen(!open)}>
-            <span className="badge">result</span>
-            <span className="tool-name">{event.data.toolName ?? 'tool'}</span>
-            {event.data.isError && <span className="badge fail">error</span>}
-            <span className="chevron">{open ? '▾' : '▸'}</span>
-          </div>
-          {open && <div className="card-body"><JsonBlock value={event.data.result} /></div>}
-        </div>
+        <CollapsibleCard
+          className={`card tool ${event.data.isError ? 'error' : ''}`}
+          header={(
+            <>
+              <span className="badge">result</span>
+              <span className="tool-name">{event.data.toolName ?? 'tool'}</span>
+              {event.data.isError && <span className="badge fail">error</span>}
+            </>
+          )}
+        >
+          <JsonBlock value={event.data.result} />
+        </CollapsibleCard>
       )
     case 'command': {
       const command = typeof event.data.command === 'string' ? event.data.command : jsonPreview(event.data.command)
       return (
-        <div className="card command">
-          <div className="card-head" onClick={() => setOpen(!open)}>
-            <span className="badge">command</span>
-            <code className="tool-summary">
-              $
-              {command}
-            </code>
-            {event.data.exitCode !== undefined && (
-              <span className="chip">
-                exit
-                {event.data.exitCode}
-              </span>
-            )}
-            <span className="chevron">{open ? '▾' : '▸'}</span>
-          </div>
-          {open && event.data.output !== undefined && (
-            <pre className="card-body terminal">{String(event.data.output)}</pre>
+        <CollapsibleCard
+          className="card command"
+          header={(
+            <>
+              <span className="badge">command</span>
+              <code className="tool-summary">
+                $
+                {command}
+              </code>
+              {event.data.exitCode !== undefined && (
+                <span className="chip">
+                  exit
+                  {event.data.exitCode}
+                </span>
+              )}
+            </>
           )}
-        </div>
+        >
+          {event.data.output !== undefined
+            ? <pre className="terminal">{String(event.data.output)}</pre>
+            : <span className="dim">No output</span>}
+        </CollapsibleCard>
       )
     }
     case 'file_change':
       return (
-        <div className="card file">
-          <div className="card-head" onClick={() => setOpen(!open)}>
-            <span className="badge">{event.data.operation}</span>
-            <span className="tool-summary">{event.data.path}</span>
-            <span className="chevron">{open ? '▾' : '▸'}</span>
-          </div>
-          {open && (
-            <div className="card-body">
-              {event.data.diff !== undefined
-                ? <DiffView diff={event.data.diff} />
-                : (
-                    <JsonBlock value={{ before: event.data.before, after: event.data.after }} />
-                  )}
-            </div>
+        <CollapsibleCard
+          className="card file"
+          header={(
+            <>
+              <span className="badge">{event.data.operation}</span>
+              <span className="tool-summary">{event.data.path}</span>
+            </>
           )}
-        </div>
+        >
+          {event.data.diff !== undefined
+            ? <DiffView diff={event.data.diff} />
+            : (
+                <JsonBlock value={{ before: event.data.before, after: event.data.after }} />
+              )}
+        </CollapsibleCard>
       )
     case 'subagent':
       return (
-        <div className={`card muted ${event.data.parentAgentId !== undefined ? 'nested' : ''}`}>
-          <div className="card-head" onClick={() => setOpen(!open)}>
-            <span className="badge">{event.data.kind}</span>
-            <span className="tool-name">{event.data.name ?? event.data.agentId}</span>
-            <span className="chevron">{open ? '▾' : '▸'}</span>
-          </div>
-          {open && <div className="card-body"><JsonBlock value={event.data.metadata} /></div>}
-        </div>
+        <CollapsibleCard
+          className={`card muted ${event.data.parentAgentId !== undefined ? 'nested' : ''}`}
+          header={(
+            <>
+              <span className="badge">{event.data.kind}</span>
+              <span className="tool-name">{event.data.name ?? event.data.agentId}</span>
+            </>
+          )}
+        >
+          <JsonBlock value={event.data.metadata} />
+        </CollapsibleCard>
       )
     case 'usage':
       // Token counts roll up into the toolbar chip; no standalone row.
       return null
     case 'permission_request':
       return (
-        <div className="card muted">
-          <div className="card-head" onClick={() => setOpen(!open)}>
-            <span className="badge">permission</span>
-            <span className="tool-summary">{event.data.requestId ?? ''}</span>
-            <span className="chevron">{open ? '▾' : '▸'}</span>
-          </div>
-          {open && <div className="card-body"><JsonBlock value={event.data.request} /></div>}
-        </div>
+        <CollapsibleCard
+          className="card muted"
+          header={(
+            <>
+              <span className="badge">permission</span>
+              <span className="tool-summary">{event.data.requestId ?? ''}</span>
+            </>
+          )}
+        >
+          <JsonBlock value={event.data.request} />
+        </CollapsibleCard>
       )
     case 'error':
       return (
-        <div className="card error">
-          <div className="card-head" onClick={() => setOpen(!open)}>
-            <span className="badge fail">error</span>
-            <span className="tool-summary">{event.data.message ?? ''}</span>
-            <span className="chevron">{open ? '▾' : '▸'}</span>
-          </div>
-          {open && <div className="card-body"><JsonBlock value={event.data.details} /></div>}
-        </div>
+        <CollapsibleCard
+          className="card error"
+          header={(
+            <>
+              <span className="badge fail">error</span>
+              <span className="tool-summary">{event.data.message ?? ''}</span>
+            </>
+          )}
+        >
+          <JsonBlock value={event.data.details} />
+        </CollapsibleCard>
       )
     case 'system':
     case 'unknown':
       // Non-conversational records (snapshots, command plumbing, provider internals)
       // stay one-line folded so they don't drown the actual conversation.
       return (
-        <div className="card muted compact">
-          <div className="card-head" onClick={() => setOpen(!open)}>
-            <span className="badge dim">{event.type}</span>
-            <span className="tool-summary dim">{event.data.sourceType}</span>
-            <span className="chevron">{open ? '▾' : '▸'}</span>
-          </div>
-          {open && <div className="card-body"><JsonBlock value={event.data.payload} /></div>}
-        </div>
+        <CollapsibleCard
+          className="card muted compact"
+          header={(
+            <>
+              <span className="badge dim">{event.type}</span>
+              <span className="tool-summary dim">{event.data.sourceType}</span>
+            </>
+          )}
+        >
+          <JsonBlock value={event.data.payload} />
+        </CollapsibleCard>
       )
   }
 }
 
-function Row({ row }: { row: TimelineRow }) {
+function TimelineRowItem({ row }: { row: TimelineRow }) {
   const inspectEvent = useViewer(state => state.inspectEvent)
   const inspectorSequence = useViewer(state => state.inspectorSequence)
   const selected = inspectorSequence === row.event.sequence
-  const card = <EventCard row={row} />
-  if (card === null || row.event.type === 'usage')
+  if (row.event.type === 'usage')
     return null
   return (
-    <div
-      className={`row ${selected ? 'selected' : ''}`}
-      onClick={() => inspectEvent(row.event.sequence)}
-    >
-      {card}
+    <div className={`row ${selected ? 'selected' : ''}`}>
+      <div className="row-content">
+        <EventCard row={row} />
+      </div>
+      <button
+        type="button"
+        className="row-inspect"
+        data-inspect-sequence={row.event.sequence}
+        aria-current={selected ? 'true' : undefined}
+        aria-label={`Inspect event #${row.event.sequence} (${row.event.type})`}
+        onClick={event => inspectEvent(row.event.sequence, event.currentTarget)}
+      >
+        <span aria-hidden="true">
+          #
+          {row.event.sequence}
+        </span>
+      </button>
     </div>
   )
 }
@@ -250,6 +276,7 @@ export function Timeline() {
   const view = useViewer(state => state.view)
   const scrollRef = useRef<HTMLDivElement>(null)
   const [diagOpen, setDiagOpen] = useState(false)
+  const diagListId = useId()
   const rows = view?.rows ?? []
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -270,7 +297,7 @@ export function Timeline() {
         {!view.done && <span className="chip">streaming…</span>}
         {view.openError !== undefined && <span className="badge fail">{view.openError}</span>}
       </div>
-      <div ref={scrollRef} className="timeline">
+      <div ref={scrollRef} className="timeline" tabIndex={-1}>
         <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
           {virtualizer.getVirtualItems().map((item) => {
             const row = rows[item.index]
@@ -283,7 +310,7 @@ export function Timeline() {
                 data-index={item.index}
                 style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${item.start}px)` }}
               >
-                <Row row={row} />
+                <TimelineRowItem row={row} />
               </div>
             )
           })}
@@ -294,6 +321,8 @@ export function Timeline() {
           <button
             type="button"
             className="diag-toggle"
+            aria-expanded={diagOpen}
+            aria-controls={diagListId}
             onClick={() => setDiagOpen(!diagOpen)}
           >
             <span className="badge warn">
@@ -301,10 +330,10 @@ export function Timeline() {
               {' '}
               diagnostics
             </span>
-            <span className="chevron">{diagOpen ? '▾' : '▸'}</span>
+            <span className="chevron" aria-hidden="true">{diagOpen ? '▾' : '▸'}</span>
           </button>
           {diagOpen && (
-            <div className="diag-list">
+            <div id={diagListId} className="diag-list">
               {Array.from(view.diagnosticCounts.entries(), ([code, count]) => (
                 <div key={code} className="diag-row">
                   <span className="badge warn">{code}</span>
