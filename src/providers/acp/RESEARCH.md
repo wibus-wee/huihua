@@ -77,3 +77,25 @@ The last-user-prompt notification remains one unknown record with one `PartialPa
 The failure was a missing latest-lane baseline, not a reader mismatch.
 The latest baseline requires the observed field types and record groupings without importing the pinned lane’s optional paths.
 No reader or pinned baseline changed.
+
+## Qwen Code 0.30.8 capabilities and follow-up suggestions
+
+The [December 20 run](https://github.com/wibus-wee/huihua/actions/runs/50615889570)
+exercised Qwen Code 0.30.8 in ACP mode.
+Two changes appear:
+
+- After a turn, the ACP agent generates a nonessential follow-up prompt
+  suggestion through a second `/v1/messages` request.
+  The isolated harness
+  settings now set `ui.enableFollowupSuggestions: false`, so the ordered
+  ledger still requires exactly one model request and each queued response
+  stays audited.
+  This follows the existing rule to disable nonessential
+  producer traffic instead of adding an unneeded model exchange.
+- The initialize result adds `agentCapabilities.sessionCapabilities.close`,
+  `.delete` and `.fork` objects.
+  The exact typed paths are recorded in
+  `acp-latest`; no reader mapping changes.
+
+The capture passes scan, read, snapshot, records, events and the request ledger
+after those adjustments.

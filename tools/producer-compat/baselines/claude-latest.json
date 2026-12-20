@@ -486,9 +486,17 @@
     "PartialParse"
   ],
   "optionalFieldPaths": [
-    "$.brief:string"
+    "$.brief:string",
+    "$.toolResultParts:array",
+    "$.toolResultParts[].kind:string",
+    "$.toolResultParts[].length:number",
+    "$.toolResultParts[]:object"
   ],
   "optionalGroupedFieldPaths": [
-    "\"user\":$.brief:string"
+    "\"user\":$.brief:string",
+    "\"user\":$.toolResultParts:array",
+    "\"user\":$.toolResultParts[].kind:string",
+    "\"user\":$.toolResultParts[].length:number",
+    "\"user\":$.toolResultParts[]:object"
   ]
 }

@@ -31,3 +31,12 @@ An explicit homeDir excludes process environment roots.
 Fixtures combine local synthetic examples and pinned independent compatibility inputs; they do not establish release-wide correctness.
 [Fixture provenance](../../../fixtures/compatibility/README.md) distinguishes upstream validation from the facts asserted through Huihua's public API.
 [Architecture](../../../docs/architecture.md#provider-coverage-and-format-ownership) owns acquisition, evidence and resource-limit contracts.
+
+## Cline 3.0.77 workspace trust
+
+The [December 20 run](https://github.com/wibus-wee/huihua/actions/runs/50615889570)
+showed Cline 3.0.77 refusing to start in the harness's fresh synthetic workspace:
+`... is not a trusted folder. Run `cline` there in a terminal to trust it, or set CLINE_TRUST_WORKSPACE=1.`
+The harness now passes `CLINE_TRUST_WORKSPACE=1` for that isolated directory only.
+Trust is a CLI startup prerequisite, not session evidence; the inventory, native
+baseline and reader assertions are unchanged, and the first-turn capture passes.

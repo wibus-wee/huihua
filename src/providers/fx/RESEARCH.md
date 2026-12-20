@@ -182,3 +182,17 @@ Preserve the payload without
 decoding it or following the blob.
 The v2 latest baseline requires both typed
 paths and allows no unknown records or diagnostics.
+
+## fx 0.0.21 sent_rules and model_call nulls
+
+The [December 20 run](https://github.com/wibus-wee/huihua/actions/runs/50615889570)
+captured fx 0.0.21 (requested 0.0.13).
+The v2 journal adds one `sent_rules`
+item with workspace root, instructions, copies and compaction metadata, and
+`model_call.data` adds nullable `failure_detail` and `routed_model`.
+
+Like `toolbox_menu`, `sent_rules` stays unknown evidence with one
+`PartialParse` diagnostic and is not a message, tool result or system notice.
+The model-call additions are writer telemetry preserved in existing raw
+payloads. `fx-latest` records the exact typed paths, unknown ceiling and
+diagnostic binding; no reader mapping changes.

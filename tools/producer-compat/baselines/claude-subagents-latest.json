@@ -789,10 +789,18 @@
   ],
   "optionalFieldPaths": [
     "$.brief:string",
+    "$.toolResultParts:array",
+    "$.toolResultParts[].kind:string",
+    "$.toolResultParts[].length:number",
+    "$.toolResultParts[]:object",
     "$.toolUseResult.adviceNotes:array"
   ],
   "optionalGroupedFieldPaths": [
     "\"user\":$.brief:string",
+    "\"user\":$.toolResultParts:array",
+    "\"user\":$.toolResultParts[].kind:string",
+    "\"user\":$.toolResultParts[].length:number",
+    "\"user\":$.toolResultParts[]:object",
     "\"user\":$.toolUseResult.adviceNotes:array"
   ]
 }

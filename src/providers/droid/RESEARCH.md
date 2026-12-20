@@ -53,3 +53,20 @@ The nine-record resumed session retains two `agent_turn_outcome` records as unkn
 The failure was a missing latest-lane baseline, not a reader mismatch.
 The latest baseline requires the observed field types and record groupings without importing the pinned lane’s optional paths.
 No reader or pinned baseline changed.
+
+## Droid 1.38.0 agent_turn_figures
+
+The [December 20 run](https://github.com/wibus-wee/huihua/actions/runs/50615889570)
+captured Droid 1.38.0 (requested 0.236.0).
+Besides the existing two
+`agent_turn_outcome` unknowns, each resumed turn now writes an
+`agent_turn_figures` record with token usage, child token usage, tool-call
+counts, duration, CLI version and turn id.
+
+These records remain unknown evidence with two corresponding `PartialParse`
+diagnostics; `droid-latest` adds their observed field/type paths and the two
+unknown and diagnostic ceilings.
+Do not synthesize usage or tool facts from
+this summarized telemetry.
+All read surfaces already passed before the
+baseline check.
