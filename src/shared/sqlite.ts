@@ -30,6 +30,13 @@ interface WalIndex {
 }
 /** Bounded per-path WAL index; appended frames extend the validated prefix, a new salt rebuilds it. */
 const walIndexes = new Map<string, Promise<WalIndex>>()
+/** Cached non-streaming fatal decoders reused across SQLite text columns and value decoding. */
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
+const textDecoders: Readonly<Record<number, TextDecoder>> = {
+  1: utf8Decoder,
+  2: new TextDecoder('utf-16le', { fatal: true }),
+  3: new TextDecoder('utf-16be', { fatal: true }),
+}
 async function fingerprint(path: string): Promise<string> {
   try {
     const s = await fs.identity(path)
@@ -372,6 +379,7 @@ export class SqliteReader {
   #usable = 0
   #pages = 0
   #encoding = 1
+  #decoder: TextDecoder = utf8Decoder
   #overlay = new Map<number, number>()
   #cache = new Map<number, Buffer>()
   #closed = false
@@ -475,8 +483,10 @@ export class SqliteReader {
     }
     const effective = await this.#page(1)
     this.#encoding = effective.readUInt32BE(56) || 1
-    if (![1, 2, 3].includes(this.#encoding))
+    const decoder = textDecoders[this.#encoding]
+    if (decoder === undefined)
       fail('unsupported SQLite text encoding')
+    this.#decoder = decoder
     for await (const record of this.#tree(1)) {
       const values = this.#decode(record.payload)
       if (
@@ -740,40 +750,64 @@ export class SqliteReader {
     const interior = kind === 2
     const count = page.readUInt16BE(h + 3)
     const pointerStart = h + (interior ? 12 : 8)
-    if (pointerStart + count * 2 > this.#usable)
+    const pointerEnd = pointerStart + count * 2
+    if (pointerEnd > this.#usable)
       fail('invalid btree cell count')
-    let previous: unknown[] | undefined
-    for (let i = 0; i < count; i++) {
+    const readCell = (index: number): number => {
       this.#options.signal?.throwIfAborted()
-      const cell = page.readUInt16BE(pointerStart + i * 2)
-      if (cell < pointerStart + count * 2 || cell >= this.#usable)
+      const cell = page.readUInt16BE(pointerStart + index * 2)
+      if (cell < pointerEnd || cell >= this.#usable)
         fail('invalid btree cell pointer')
-      const key = this.#decode(
-        await this.#indexRecord(page, interior ? cell + 4 : cell),
-      )
-      if (interior) {
-        if (
-          comparePrefix(key, prefix) >= 0
-          && (previous === undefined || comparePrefix(previous, prefix) <= 0)
-        ) {
-          yield* this.#indexTree(
-            page.readUInt32BE(cell),
-            prefix,
-            visited,
-            depth + 1,
-          )
-        }
-        previous = key
+      return cell
+    }
+    const readKey = async (cell: number): Promise<unknown[]> =>
+      this.#decode(await this.#indexRecord(page, interior ? cell + 4 : cell))
+    let low = 0
+    let high = count
+    let lowCell = 0
+    let lowKey: unknown[] | undefined
+    let lowCmp = 0
+    while (low < high) {
+      const mid = (low + high) >>> 1
+      const cell = readCell(mid)
+      const key = await readKey(cell)
+      const cmp = comparePrefix(key, prefix)
+      if (cmp < 0) {
+        low = mid + 1
       }
-      else if (comparePrefix(key, prefix) === 0 && key.length > prefix.length) {
-        yield key.at(-1) as number | bigint
+      else {
+        high = mid
+        lowCell = cell
+        lowKey = key
+        lowCmp = cmp
       }
     }
-    if (
-      interior
-      && (previous === undefined || comparePrefix(previous, prefix) <= 0)
-    ) {
+    if (interior) {
+      for (let i = low; i < count; i++) {
+        const cell = i === low ? lowCell : readCell(i)
+        const key = i === low ? lowKey! : await readKey(cell)
+        const cmp = i === low ? lowCmp : comparePrefix(key, prefix)
+        yield* this.#indexTree(
+          page.readUInt32BE(cell),
+          prefix,
+          visited,
+          depth + 1,
+        )
+        if (cmp > 0)
+          return
+        if (cmp === 0 && key.length > prefix.length)
+          yield key.at(-1) as number | bigint
+      }
       yield* this.#indexTree(page.readUInt32BE(h + 8), prefix, visited, depth + 1)
+      return
+    }
+    for (let i = low; i < count; i++) {
+      const key = i === low ? lowKey! : await readKey(readCell(i))
+      const cmp = i === low ? lowCmp : comparePrefix(key, prefix)
+      if (cmp > 0)
+        return
+      if (cmp === 0 && key.length > prefix.length)
+        yield key.at(-1) as number | bigint
     }
   }
 
@@ -796,29 +830,54 @@ export class SqliteReader {
     const count = page.readUInt16BE(h + 3)
     const interior = kind === 5
     const pointerStart = h + (interior ? 12 : 8)
-    if (pointerStart + count * 2 > this.#usable)
+    const pointerEnd = pointerStart + count * 2
+    if (pointerEnd > this.#usable)
       fail('invalid btree cell count')
-    for (let i = 0; i < count; i++) {
+    const readCell = (index: number): number => {
       this.#options.signal?.throwIfAborted()
-      const cell = page.readUInt16BE(pointerStart + i * 2)
-      if (cell < pointerStart + count * 2 || cell >= this.#usable)
+      const cell = page.readUInt16BE(pointerStart + index * 2)
+      if (cell < pointerEnd || cell >= this.#usable)
         fail('invalid btree cell pointer')
-      if (interior) {
-        const [separator] = varint(page, cell + 4)
-        if (separator >= target)
-          return this.#cellById(page.readUInt32BE(cell), target, depth + 1)
-      }
-      else {
-        const [length, keyOffset] = varint(page, cell)
-        const [id, body] = varint(page, keyOffset)
-        if (id === target)
-          return { rowid: safe(BigInt.asIntN(64, id)), payload: await this.#payload(page, body, unsigned(length), false) }
-        if (id > target)
-          return undefined
-      }
+      return cell
     }
-    if (interior)
-      return this.#cellById(page.readUInt32BE(h + 8), target, depth + 1)
+    if (interior) {
+      let low = 0
+      let high = count
+      let matchedCell = 0
+      while (low < high) {
+        const mid = (low + high) >>> 1
+        const cell = readCell(mid)
+        const [rawSeparator] = varint(page, cell + 4)
+        const separator = BigInt.asIntN(64, rawSeparator)
+        if (separator < target) {
+          low = mid + 1
+        }
+        else {
+          high = mid
+          matchedCell = cell
+        }
+      }
+      return this.#cellById(
+        low < count ? page.readUInt32BE(matchedCell) : page.readUInt32BE(h + 8),
+        target,
+        depth + 1,
+      )
+    }
+    let low = 0
+    let high = count - 1
+    while (low <= high) {
+      const mid = (low + high) >>> 1
+      const cell = readCell(mid)
+      const [length, keyOffset] = varint(page, cell)
+      const [rawId, body] = varint(page, keyOffset)
+      const id = BigInt.asIntN(64, rawId)
+      if (id === target)
+        return { rowid: safe(id), payload: await this.#payload(page, body, unsigned(length), false) }
+      if (id < target)
+        low = mid + 1
+      else
+        high = mid - 1
+    }
     return undefined
   }
 
@@ -866,14 +925,8 @@ export class SqliteReader {
         values.push(Buffer.from(data))
       }
       else {
-        const encoding
-          = this.#encoding === 1
-            ? 'utf-8'
-            : this.#encoding === 2
-              ? 'utf-16le'
-              : 'utf-16be'
         try {
-          values.push(new TextDecoder(encoding, { fatal: true }).decode(data))
+          values.push(this.#decoder.decode(data))
         }
         catch {
           values.push(Buffer.from(data))
@@ -1011,7 +1064,7 @@ export function decodeValue(value: unknown): {
     text
       = typeof value === 'string'
         ? value
-        : new TextDecoder('utf8', { fatal: true }).decode(value)
+        : utf8Decoder.decode(value)
   }
   catch {
     return {
