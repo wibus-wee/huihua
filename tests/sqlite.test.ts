@@ -449,8 +449,10 @@ void it('index seeks prune across interior pages', async (t) => {
   const db = new DatabaseSync(path)
   db.exec('CREATE TABLE t(id INTEGER PRIMARY KEY, session_id TEXT, payload TEXT); CREATE INDEX idx_session ON t(session_id);')
   const insert = db.prepare('INSERT INTO t(session_id, payload) VALUES (?, ?)')
+  db.exec('BEGIN')
   for (let i = 0; i < 24000; i++)
     insert.run(`s${i % 500}`, `payload-${i}`)
+  db.exec('COMMIT')
   const expected = db.prepare('SELECT * FROM t WHERE session_id = \'s250\' ORDER BY id').all().map(row => ({ ...row }))
   const absent = db.prepare('SELECT * FROM t WHERE session_id = \'s999\'').all()
   db.close()
@@ -508,4 +510,234 @@ void it('indexed Devin sessions parse identically to full-table scans', async (t
     JSON.stringify(session).replaceAll(/huihua-sqlite-[^/]+\/(?:plain|indexed)\.db/g, 'sessions.db'),
   ) as unknown
   assert.deepEqual(normalize(parsed[0]), normalize(parsed[1]))
+})
+
+void it('autoindex registration maps plain PRIMARY KEY and UNIQUE constraints while skipping unsupported ones', async (t) => {
+  const fixtureReader = await SqliteReader.open(resolve('fixtures/cursor/ide-current.db'))
+  try {
+    assert.deepEqual(fixtureReader.indexes('cursorDiskKV').map(index => index.columns), [['key']])
+  }
+  finally {
+    await fixtureReader.close()
+  }
+  const path = join(await directory(t), 'autoindexes.db')
+  const db = new DatabaseSync(path)
+  db.exec(`
+    CREATE TABLE cursor_pk(key TEXT PRIMARY KEY, value BLOB);
+    CREATE TABLE rowid_alias(id INTEGER PRIMARY KEY, code TEXT UNIQUE);
+    CREATE TABLE table_rowid_alias(id INTEGER, code TEXT UNIQUE, PRIMARY KEY (id));
+    CREATE TABLE desc_and_collate(
+      a TEXT COLLATE NOCASE PRIMARY KEY,
+      b TEXT UNIQUE,
+      c TEXT,
+      d TEXT,
+      CONSTRAINT uq_desc UNIQUE (c DESC),
+      CONSTRAINT uq_plain UNIQUE (c, d)
+    );
+    CREATE TABLE inherited_collate(a TEXT COLLATE NOCASE, b TEXT, UNIQUE (a), UNIQUE (b));
+    CREATE TABLE dedup_constraints(a TEXT PRIMARY KEY UNIQUE, b TEXT UNIQUE, UNIQUE (a));
+    CREATE TABLE without_rowid(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;
+    CREATE TABLE int_desc(id INTEGER PRIMARY KEY DESC, k TEXT UNIQUE);
+  `)
+  db.close()
+  const reader = await SqliteReader.open(path)
+  try {
+    assert.deepEqual(reader.indexes('cursor_pk').map(i => i.columns), [['key']])
+    assert.deepEqual(reader.indexes('rowid_alias').map(i => i.columns), [['code']])
+    assert.deepEqual(reader.indexes('table_rowid_alias').map(i => i.columns), [['code']])
+    assert.deepEqual(reader.indexes('desc_and_collate').map(i => i.columns), [['b'], ['c', 'd']])
+    assert.deepEqual(reader.indexes('inherited_collate').map(i => i.columns), [['b']])
+    assert.deepEqual(reader.indexes('dedup_constraints').map(i => i.columns), [['a'], ['b']])
+    assert.deepEqual(reader.indexes('without_rowid'), [])
+    assert.deepEqual(reader.indexes('int_desc').map(i => i.columns), [['k']])
+  }
+  finally {
+    await reader.close()
+  }
+})
+
+void it('rowIdsByPrefix matches SQLite LIKE across ASCII, multi-byte UTF-8, interior B-tree pages, and WAL rows', async (t) => {
+  const path = join(await directory(t), 'prefix-oracle.db')
+  const db = new DatabaseSync(path)
+  t.after(() => db.close())
+  db.exec(`
+    PRAGMA page_size=512;
+    PRAGMA journal_mode=WAL;
+    PRAGMA wal_autocheckpoint=0;
+    PRAGMA case_sensitive_like=ON;
+    CREATE TABLE t(key TEXT PRIMARY KEY, value TEXT);
+  `)
+  const insert = db.prepare('INSERT INTO t VALUES (?, ?)')
+  db.exec('BEGIN')
+  for (let i = 0; i < 400; i++) {
+    const group = i % 10
+    insert.run(`bubbleId:s${group}:b${String(i).padStart(4, '0')}`, `v-${i}`)
+  }
+  for (const [key, value] of [
+    ['Alpha:1', 'upper'],
+    ['alpha:1', 'lower'],
+    ['\u07FF:inside', 'utf8-boundary-hit'],
+    ['\u0800:after', 'utf8-boundary-miss'],
+    ['😀:one', 'emoji-1'],
+    ['😀:two', 'emoji-2'],
+    ['😁:other', 'emoji-next'],
+    ['中文:a', 'cjk-a'],
+    ['中文:b', 'cjk-b'],
+    ['中文字:c', 'cjk-miss'],
+  ] as const) {
+    insert.run(key, value)
+  }
+  db.exec('COMMIT')
+  // Add WAL-resident rows in a separate committed transaction.
+  db.exec(`
+    INSERT INTO t VALUES
+      ('bubbleId:s3:wal-1', 'wal-bubble'),
+      ('😀:wal', 'wal-emoji'),
+      ('中文:wal', 'wal-cjk');
+  `)
+
+  const prefixes = [
+    'bubbleId:s3:',
+    'bubbleId:s9:',
+    'bubbleId:missing:',
+    'alpha:',
+    'Alpha:',
+    '\u07FF',
+    '😀:',
+    '中文:',
+    '',
+  ]
+  const expectedByPrefix = new Map<string, Record<string, unknown>[]>()
+  for (const prefix of prefixes) {
+    const rows = db.prepare('SELECT key, value FROM t WHERE key LIKE ? ORDER BY key').all(`${prefix}%`).map(row => ({ ...row }))
+    expectedByPrefix.set(prefix, rows)
+  }
+
+  const reader = await SqliteReader.open(path)
+  try {
+    const index = reader.indexes('t')[0]
+    assert.ok(index)
+    assert.deepEqual(index.columns, ['key'])
+    for (const prefix of prefixes) {
+      const ids = await reader.rowIdsByPrefix(index, prefix)
+      const actual = []
+      for (const rowid of ids) {
+        const row = await reader.rowById('t', rowid)
+        if (row !== undefined)
+          actual.push(row)
+      }
+      assert.deepEqual(actual, expectedByPrefix.get(prefix), `prefix=${JSON.stringify(prefix)}`)
+    }
+  }
+  finally {
+    await reader.close()
+  }
+})
+
+void it('openCursor avoids cursorDiskKV scans when indexed and uses a single pass when unindexed', async (t) => {
+  const root = await directory(t)
+  const fixtureSql = await readFile(resolve('fixtures/cursor/ide-current.sql'), 'utf8')
+  const extraSql = `
+    INSERT INTO cursorDiskKV VALUES
+      ('composerData:composer-2', '{"composerId":"composer-2","name":"other","fullConversationHeadersOnly":[{"bubbleId":"x1"}]}'),
+      ('bubbleId:composer-2:x1', '{"type":1,"text":"unrelated"}'),
+      ('checkpointId:composer-2:cp-9', '{"files":[]}'),
+      ('messageRequestContext:composer-2:x1', '{"attachedFiles":{}}');
+  `
+  const indexedPath = join(root, 'indexed-state.vscdb')
+  const indexedDb = new DatabaseSync(indexedPath)
+  indexedDb.exec(fixtureSql + extraSql)
+  indexedDb.close()
+
+  const unindexedPath = join(root, 'unindexed-state.vscdb')
+  const unindexedDb = new DatabaseSync(unindexedPath)
+  unindexedDb.exec(fixtureSql.replace('key TEXT PRIMARY KEY', 'key TEXT') + extraSql)
+  unindexedDb.close()
+
+  const rowsMock = t.mock.method(SqliteReader.prototype, 'rows')
+
+  await sessions.parse('cursor', {
+    path: indexedPath,
+    format: 'cursor_sqlite',
+    id: 'composer-1',
+    locator: { id: 'composer-1', storage: 'modern' },
+  })
+  assert.equal(
+    rowsMock.mock.calls.filter(call => call.arguments[0] === 'cursorDiskKV').length,
+    0,
+  )
+
+  rowsMock.mock.resetCalls()
+
+  await sessions.parse('cursor', {
+    path: unindexedPath,
+    format: 'cursor_sqlite',
+    id: 'composer-1',
+    locator: { id: 'composer-1', storage: 'modern' },
+  })
+  assert.equal(
+    rowsMock.mock.calls.filter(call => call.arguments[0] === 'cursorDiskKV').length,
+    1,
+  )
+})
+
+void it('indexed modern Cursor sessions parse identically to unindexed cursorDiskKV tables', async (t) => {
+  const root = await directory(t)
+  const schemaAndRows = `
+    CREATE TABLE cursorDiskKV(key TEXT PRIMARY KEY, value BLOB);
+    INSERT INTO cursorDiskKV VALUES
+      ('composerData:c-1', '{"composerId":"c-1","name":"parity","createdAt":1767225600000,"cwd":"/repo","fullConversationHeadersOnly":[{"bubbleId":"b1"},{"bubbleId":"b2"},{"bubbleId":"missing-b"}],"conversationMap":{"b1":{"type":1,"text":"from-map-overridden"},"b2":{"type":2,"text":"from-map-only"}}}'),
+      ('bubbleId:c-1:b1', '{"type":1,"text":"from-kv-override"}'),
+      ('bubbleId:c-1:orphan-z', '{"type":2,"text":"orphan-z"}'),
+      ('bubbleId:c-1:orphan-a', '{"type":1,"text":"orphan-a"}'),
+      ('checkpointId:c-1:cp-2', '{"step":2}'),
+      ('checkpointId:c-1:cp-1', '{"step":1}'),
+      ('messageRequestContext:c-1:b2', '{"ctx":2}'),
+      ('messageRequestContext:c-1:b1', '{"ctx":1}'),
+      ('composerData:c-other', '{"composerId":"c-other","name":"other"}'),
+      ('bubbleId:c-other:b1', '{"type":1,"text":"other-session"}');
+  `
+  const indexedPath = join(root, 'indexed.vscdb')
+  const indexedDb = new DatabaseSync(indexedPath)
+  indexedDb.exec(schemaAndRows)
+  indexedDb.close()
+
+  const unindexedPath = join(root, 'unindexed.vscdb')
+  const unindexedDb = new DatabaseSync(unindexedPath)
+  unindexedDb.exec(schemaAndRows.replace('key TEXT PRIMARY KEY', 'key TEXT'))
+  unindexedDb.close()
+
+  const indexedSession = await sessions.parse('cursor', {
+    path: indexedPath,
+    format: 'cursor_sqlite',
+    id: 'c-1',
+    locator: { id: 'c-1', storage: 'modern' },
+  })
+  const unindexedSession = await sessions.parse('cursor', {
+    path: unindexedPath,
+    format: 'cursor_sqlite',
+    id: 'c-1',
+    locator: { id: 'c-1', storage: 'modern' },
+  })
+
+  const normalize = (session: unknown) => JSON.parse(
+    JSON.stringify(session).replaceAll(/huihua-sqlite-[^/]+\/(?:indexed|unindexed)\.vscdb/g, 'state.vscdb'),
+  ) as unknown
+  assert.deepEqual(normalize(indexedSession), normalize(unindexedSession))
+  assert.ok(indexedSession.diagnostics.some(d => d.message.includes('missing bubble missing-b')))
+  assert.ok(indexedSession.diagnostics.some(d => d.message.includes('bubbles absent from header ordering')))
+  assert.ok(JSON.stringify(indexedSession).includes('from-kv-override'))
+  assert.ok(JSON.stringify(indexedSession).includes('from-map-only'))
+
+  for (const path of [indexedPath, unindexedPath]) {
+    await assert.rejects(
+      async () => sessions.parse('cursor', {
+        path,
+        format: 'cursor_sqlite',
+        id: 'does-not-exist',
+        locator: { id: 'does-not-exist', storage: 'modern' },
+      }),
+      hasCode('SessionNotFound'),
+    )
+  }
 })
