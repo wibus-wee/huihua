@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { it } from 'node:test'
 
 import { SessionError, sessions } from '../src/index.ts'
-import { binarySafe, SqliteReader } from '../src/shared/sqlite.ts'
+import { binarySafe, decodeValue, SqliteReader } from '../src/shared/sqlite.ts'
 import { cases } from './oracle.ts'
 
 async function directory(t: { after: (fn: () => Promise<void>) => void }) {
@@ -508,4 +508,175 @@ void it('indexed Devin sessions parse identically to full-table scans', async (t
     JSON.stringify(session).replaceAll(/huihua-sqlite-[^/]+\/(?:plain|indexed)\.db/g, 'sessions.db'),
   ) as unknown
   assert.deepEqual(normalize(parsed[0]), normalize(parsed[1]))
+})
+
+void it('multi-level index and rowid binary search match SQLite across interior separators, boundaries, and misses', async (t) => {
+  const path = join(await directory(t), 'binary-search.db')
+  const db = new DatabaseSync(path)
+  db.exec(`PRAGMA page_size=512;
+    CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT, v TEXT);
+    CREATE INDEX idx_k ON t(k);
+    BEGIN;`)
+  const insert = db.prepare('INSERT INTO t(id, k, v) VALUES (?, ?, ?)')
+  insert.run(-500, 'k0000', 'neg-first')
+  insert.run(-1, 'k0000', 'neg-last')
+  for (let i = 1; i <= 1500; i++)
+    insert.run(i, `k${String(i % 500).padStart(4, '0')}`, `val-${i}`)
+  db.exec('COMMIT;')
+
+  const allExpectedIds = db.prepare('SELECT id FROM t ORDER BY k, id').all().map(row => Number(row.id))
+  const expectedByKey = new Map<string, number[]>()
+  for (const key of ['k0000', 'k0001', 'k0017', 'k0125', 'k0250', 'k0375', 'k0498', 'k0499', '', 'k0000a', 'k0250a', 'zzzz']) {
+    expectedByKey.set(
+      key,
+      db.prepare('SELECT id FROM t WHERE k = ? ORDER BY id').all(key).map(row => Number(row.id)),
+    )
+  }
+  const expectedById = new Map<number, Record<string, unknown> | undefined>()
+  for (const id of [-999, -500, -2, -1, 0, 1, 2, 750, 1499, 1500, 1501, 999999]) {
+    const row = db.prepare('SELECT * FROM t WHERE id = ?').get(id)
+    expectedById.set(id, row === undefined ? undefined : { ...row })
+  }
+  db.close()
+
+  const reader = await SqliteReader.open(path)
+  try {
+    const index = reader.indexes('t')[0]!
+    // Empty prefix visits all interior separator keys and leaf keys in exact SQLite index order.
+    assert.deepEqual(await reader.rowIds(index, []), allExpectedIds)
+    for (const [key, expected] of expectedByKey)
+      assert.deepEqual(await reader.rowIds(index, [key]), expected, `key=${key}`)
+    for (const [id, expected] of expectedById)
+      assert.deepEqual(await reader.rowById('t', id), expected, `id=${id}`)
+  }
+  finally {
+    await reader.close()
+  }
+})
+
+void it('reused fatal TextDecoder instances fall back to Buffer on malformed UTF-8 and UTF-16 and stay stateless', async (t) => {
+  const root = await directory(t)
+  const cases = [
+    {
+      name: 'utf8',
+      pragma: 'UTF-8',
+      marker: Buffer.from('XXXX', 'utf8'),
+      invalid: Buffer.from([0xFF, 0xFE, 0x80, 0x81]),
+    },
+    {
+      name: 'utf16le',
+      pragma: 'UTF-16le',
+      marker: Buffer.from('XXXX', 'utf16le'),
+      invalid: Buffer.from([0x00, 0xD8, 0x00, 0xD8, 0x00, 0xD8, 0x00, 0xD8]),
+    },
+    {
+      name: 'utf16be',
+      pragma: 'UTF-16be',
+      marker: Buffer.from([0x00, 0x58, 0x00, 0x58, 0x00, 0x58, 0x00, 0x58]),
+      invalid: Buffer.from([0xD8, 0x00, 0xD8, 0x00, 0xD8, 0x00, 0xD8, 0x00]),
+    },
+  ] as const
+
+  for (const spec of cases) {
+    const path = join(root, `${spec.name}.db`)
+    const db = new DatabaseSync(path)
+    db.exec(`PRAGMA encoding='${spec.pragma}';
+      CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT);
+      INSERT INTO t VALUES (1, 'before'), (2, 'XXXX'), (3, 'after');`)
+    db.close()
+
+    const raw = Buffer.from(await readFile(path))
+    const offset = raw.indexOf(spec.marker)
+    assert.ok(offset >= 0, `marker not found for ${spec.name}`)
+    spec.invalid.copy(raw, offset)
+    await writeFile(path, raw)
+
+    const reader = await SqliteReader.open(path)
+    try {
+      const rows = []
+      for await (const row of reader.rows('t')) rows.push(row)
+      assert.equal(rows.length, 3, spec.name)
+      assert.equal(rows[0]!.v, 'before', spec.name)
+      assert.ok(Buffer.isBuffer(rows[1]!.v), spec.name)
+      assert.deepEqual(rows[1]!.v, spec.invalid, spec.name)
+      assert.equal(rows[2]!.v, 'after', spec.name)
+    }
+    finally {
+      await reader.close()
+    }
+  }
+
+  assert.deepEqual(decodeValue(Buffer.from('{"ok":1}')), { native: { ok: 1 }, text: '{"ok":1}' })
+  assert.deepEqual(decodeValue(Buffer.from([0xFF, 0xFE])), {
+    native: { native_bytes: [255, 254] },
+    bytes: [255, 254],
+    malformed: true,
+  })
+  assert.deepEqual(decodeValue(Buffer.from('{"ok":2}')), { native: { ok: 2 }, text: '{"ok":2}' })
+})
+
+void it('binary search bounds per-page probes and reuses cached TextDecoders on a 24,000-row database', async (t) => {
+  const path = join(await directory(t), 'probes-24k.db')
+  const db = new DatabaseSync(path)
+  db.exec('CREATE TABLE t(id INTEGER PRIMARY KEY, session_id TEXT, payload TEXT); CREATE INDEX idx_session ON t(session_id); BEGIN;')
+  const insert = db.prepare('INSERT INTO t(session_id, payload) VALUES (?, ?)')
+  for (let i = 0; i < 24000; i++)
+    insert.run(`s${String(i % 500).padStart(4, '0')}`, `payload-${i}`)
+  db.exec('COMMIT;')
+  db.close()
+
+  const OriginalTextDecoder = globalThis.TextDecoder
+  let decoderConstructions = 0
+  class CountingTextDecoder extends OriginalTextDecoder {
+    constructor(...args: ConstructorParameters<typeof TextDecoder>) {
+      super(...args)
+      decoderConstructions++
+    }
+  }
+  globalThis.TextDecoder = CountingTextDecoder
+  t.after(() => {
+    globalThis.TextDecoder = OriginalTextDecoder
+  })
+
+  const controller = new AbortController()
+  const reader = await SqliteReader.open(path, { signal: controller.signal })
+  try {
+    const index = reader.indexes('t')[0]!
+    const abortSpy = t.mock.method(controller.signal, 'throwIfAborted')
+    const decodeSpy = t.mock.method(OriginalTextDecoder.prototype, 'decode')
+
+    // Missing key past the end of the index: worst case for linear scan, O(depth * log K) for binary search.
+    abortSpy.mock.resetCalls()
+    decodeSpy.mock.resetCalls()
+    assert.deepEqual(await reader.rowIds(index, ['s0499z']), [])
+    assert.ok(abortSpy.mock.callCount() < 40, `expected < 40 abort probes for missing index key, got ${abortSpy.mock.callCount()}`)
+    assert.ok(decodeSpy.mock.callCount() < 30, `expected < 30 decoded keys for missing index key, got ${decodeSpy.mock.callCount()}`)
+
+    // Last key in the index (48 matching rows): bounded by O(depth * log K + matches).
+    abortSpy.mock.resetCalls()
+    decodeSpy.mock.resetCalls()
+    const lastIds = await reader.rowIds(index, ['s0499'])
+    assert.equal(lastIds.length, 48)
+    assert.ok(abortSpy.mock.callCount() < 120, `expected < 120 abort probes for matching index key, got ${abortSpy.mock.callCount()}`)
+    assert.ok(decodeSpy.mock.callCount() < 90, `expected < 90 decoded keys for matching index key, got ${decodeSpy.mock.callCount()}`)
+
+    // Last rowid in the table: worst case for linear scan, O(depth * log K) for binary search.
+    abortSpy.mock.resetCalls()
+    const lastRow = await reader.rowById('t', 24000)
+    assert.equal(lastRow?.id, 24000)
+    assert.ok(abortSpy.mock.callCount() < 40, `expected < 40 abort probes for rowById, got ${abortSpy.mock.callCount()}`)
+
+    // Full scan and decodeValue must not instantiate any new TextDecoder.
+    let scanned = 0
+    for await (const row of reader.rows('t')) {
+      if (row.id !== undefined)
+        scanned++
+    }
+    assert.equal(scanned, 24000)
+    assert.deepEqual(decodeValue(Buffer.from('"cached"')), { native: 'cached', text: '"cached"' })
+    assert.equal(decoderConstructions, 0)
+  }
+  finally {
+    await reader.close()
+  }
 })
