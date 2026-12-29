@@ -74,12 +74,13 @@ export async function isDirectory(path: string): Promise<boolean> {
  * Supplying scan options and a provider reports traversal failures; read-side traversal throws.
  */
 export function files(roots: readonly string[], accepts: (path: string) => boolean, signal?: AbortSignal): AsyncGenerator<string>
-export function files(roots: readonly string[], accepts: (path: string) => boolean, options: ScanOptions, provider: string): AsyncGenerator<string | Extract<ScanEvent, { type: 'failure' }>>
+export function files(roots: readonly string[], accepts: (path: string) => boolean, options: ScanOptions, provider: string, descend?: (path: string, root: string) => boolean): AsyncGenerator<string | Extract<ScanEvent, { type: 'failure' }>>
 export async function* files(
   roots: readonly string[],
   accepts: (path: string) => boolean,
   input?: AbortSignal | ScanOptions,
   provider?: string,
+  descend?: (path: string, root: string) => boolean,
 ): AsyncGenerator<string | Extract<ScanEvent, { type: 'failure' }>> {
   const options: ScanOptions = input && 'throwIfAborted' in input ? { signal: input } : input ?? {}
   const signal = options.signal
@@ -87,29 +88,41 @@ export async function* files(
   if (provider !== undefined)
     positiveLimit(options.headerBytes, 65536)
   const seen = new Set<string>()
-  async function* visit(path: string): AsyncGenerator<string | Extract<ScanEvent, { type: 'failure' }>> {
+  async function* visit(path: string, root: string, kind?: 'file' | 'directory'): AsyncGenerator<string | Extract<ScanEvent, { type: 'failure' }>> {
     signal?.throwIfAborted()
-    let info
-    try {
-      info = await fs.stat(path)
-    }
-    catch (error) {
-      signal?.throwIfAborted()
-      if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT')
+    let isFile: boolean
+    let isDirectory: boolean
+    if (kind === undefined) {
+      let info
+      try {
+        info = await fs.stat(path)
+      }
+      catch (error) {
+        signal?.throwIfAborted()
+        if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT')
+          return
+        if (provider === undefined)
+          ioError(error, path)
+        yield { type: 'failure', failure: scanFailure(provider, ioErrorOf(error, path), { path }) }
         return
-      if (provider === undefined)
-        ioError(error, path)
-      yield { type: 'failure', failure: scanFailure(provider, ioErrorOf(error, path), { path }) }
-      return
+      }
+      isFile = info.isFile
+      isDirectory = info.isDirectory
     }
-    if (info.isFile) {
+    else {
+      isFile = kind === 'file'
+      isDirectory = kind === 'directory'
+    }
+    if (isFile) {
       if (accepts(path) && !seen.has(path)) {
         seen.add(path)
         yield path
       }
       return
     }
-    if (!info.isDirectory)
+    if (!isDirectory)
+      return
+    if (kind === 'directory' && descend !== undefined && !descend(path, root))
       return
     let entries
     try {
@@ -124,9 +137,14 @@ export async function* files(
     }
     for (const entry of [...entries].sort((a, b) =>
       a.name.localeCompare(b.name, 'en'))) {
-      if (entry.isDirectory() || entry.isFile())
-        yield* visit(join(path, entry.name))
+      if (entry.isDirectory())
+        yield* visit(join(path, entry.name), root, 'directory')
+      else if (entry.isFile())
+        yield* visit(join(path, entry.name), root, 'file')
     }
   }
-  for (const root of roots) yield* visit(resolve(root))
+  for (const root of roots) {
+    const resolved = resolve(root)
+    yield* visit(resolved, resolved)
+  }
 }

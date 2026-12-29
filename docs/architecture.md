@@ -141,7 +141,8 @@ There is no partial boolean: even a scan with zero refs can have incomplete cove
 [shared/paths.ts](../src/shared/paths.ts) owns one filesystem traversal.
 Read-side files(roots, accepts, signal) throws on I/O errors; scan-side
 files(roots, accepts, options, provider) emits failure events and continues sibling entries and roots.
-The same walker uses one stat per entry; ENOENT means no source, and scan options are validated
+The same walker stats roots and uses directory entry kinds for children (skipping redundant child
+stats) plus optional directory pruning; ENOENT means no source, and scan options are validated
 before traversal even when roots are empty.
 
 [shared/scan.ts](../src/shared/scan.ts) owns scanSource, the shared source failure boundary.
@@ -229,9 +230,9 @@ Virtual, generated-column, encrypted and WITHOUT ROWID stores are explicitly uns
 The existing schema lexer treats SQLite line/block comments as whitespace outside quoted tokens.
 Quoted identifiers and string defaults retain comment-like bytes, parentheses and keyword spellings.
 Only unquoted syntax can trigger generated-column/WITHOUT ROWID rejection.
-OpenCode's message/part reader traverses each table once per selected session, groups only selected parts, and retains selected-session orphans with diagnostics.
-It keeps native message time/ID and existing part-ID ordering; the message-ID set distinguishes foreign messages from actual orphans.
-This removes per-message rescans without introducing an index, caching a live store or changing row-store acquisition for other providers.
+OpenCode's SQLite reader reuses the shared plain-column index lookup helper for session_message, message, part and auxiliary session_id tables when native indexes are present, and falls back to one table pass per selected session otherwise.
+It groups only selected parts (including cross-session message_id references), retains selected-session orphans with diagnostics, and verifies orphan candidates against message only when candidates exist.
+It keeps native message time/ID and existing part-ID ordering without introducing a persistent index, caching a live store or changing row-store acquisition for other providers.
 
 The minimal third-party SPI requires detect/scan/read; defineProvider preserves the adapter's
 type.

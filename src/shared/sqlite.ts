@@ -7,6 +7,9 @@ import { ioError, positiveLimit } from './paths.ts'
 import type { ReadHandle } from './platform/types.ts'
 
 export type Row = Record<string, unknown>
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
+const utf16leDecoder = new TextDecoder('utf-16le', { fatal: true })
+const utf16beDecoder = new TextDecoder('utf-16be', { fatal: true })
 interface Table {
   root: number
   columns: string[]
@@ -752,8 +755,9 @@ export class SqliteReader {
         await this.#indexRecord(page, interior ? cell + 4 : cell),
       )
       if (interior) {
+        const relation = comparePrefix(key, prefix)
         if (
-          comparePrefix(key, prefix) >= 0
+          relation >= 0
           && (previous === undefined || comparePrefix(previous, prefix) <= 0)
         ) {
           yield* this.#indexTree(
@@ -763,10 +767,16 @@ export class SqliteReader {
             depth + 1,
           )
         }
+        if (previous !== undefined && comparePrefix(previous, prefix) > 0)
+          break
         previous = key
       }
-      else if (comparePrefix(key, prefix) === 0 && key.length > prefix.length) {
-        yield key.at(-1) as number | bigint
+      else {
+        const relation = comparePrefix(key, prefix)
+        if (relation === 0 && key.length > prefix.length)
+          yield key.at(-1) as number | bigint
+        else if (relation > 0)
+          break
       }
     }
     if (
@@ -866,14 +876,14 @@ export class SqliteReader {
         values.push(Buffer.from(data))
       }
       else {
-        const encoding
+        const decoder
           = this.#encoding === 1
-            ? 'utf-8'
+            ? utf8Decoder
             : this.#encoding === 2
-              ? 'utf-16le'
-              : 'utf-16be'
+              ? utf16leDecoder
+              : utf16beDecoder
         try {
-          values.push(new TextDecoder(encoding, { fatal: true }).decode(data))
+          values.push(decoder.decode(data))
         }
         catch {
           values.push(Buffer.from(data))
@@ -984,6 +994,33 @@ export class SqliteReader {
     }
   }
 }
+export async function selectRows(
+  db: SqliteReader,
+  table: string,
+  column: string,
+  value: string,
+  signal?: AbortSignal,
+): Promise<Row[]> {
+  const index = db.indexes(table).find(candidate => candidate.columns[0] === column)
+  if (index !== undefined) {
+    const found: { rowid: number | bigint, row: Row }[] = []
+    for (const rowid of await db.rowIds(index, [value])) {
+      signal?.throwIfAborted()
+      const row = await db.rowById(table, rowid)
+      if (row !== undefined)
+        found.push({ rowid, row })
+    }
+    found.sort((a, b) => (a.rowid < b.rowid ? -1 : a.rowid > b.rowid ? 1 : 0))
+    return found.map(entry => entry.row)
+  }
+  const rows: Row[] = []
+  for await (const row of db.rows(table)) {
+    signal?.throwIfAborted()
+    if (row[column] === value)
+      rows.push(row)
+  }
+  return rows
+}
 export function binarySafe(value: unknown): unknown {
   if (Buffer.isBuffer(value))
     return { native_bytes: [...value] }
@@ -1011,7 +1048,7 @@ export function decodeValue(value: unknown): {
     text
       = typeof value === 'string'
         ? value
-        : new TextDecoder('utf8', { fatal: true }).decode(value)
+        : utf8Decoder.decode(value)
   }
   catch {
     return {
