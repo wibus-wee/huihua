@@ -113,12 +113,11 @@ Huihua's own decisions remain in
 - `createSessionMetrics` and `sessionMetricsOf` provide streaming and snapshot
   event counts, tool-name breakdowns, explicit assistant models and the
   earliest/latest parseable timestamp span.
-- The built-in `huihua usage` CLI (shipped as `bin.huihua` and
-  `bin.huihua-usage` in the main package) keeps its schema, filters, semantics
-  labels, formatting, worker orchestration and failure policy, but delegates
-  arithmetic and partitions to the public ledger.
-  No separate usage package is
-  published.
+- The built-in `huihua usage` CLI (shipped as `bin.huihua` in the
+  main package) keeps its schema, filters, semantics labels, formatting, worker
+  orchestration and failure policy, but delegates arithmetic and partitions to
+  the public ledger.
+  No separate usage package is published.
 
 ## Deliberately not adopted
 

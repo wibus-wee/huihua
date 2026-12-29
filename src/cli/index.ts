@@ -40,7 +40,6 @@ const providers: Readonly<Record<string, () => Promise<SessionProvider>>> = {
 function usage(): string {
   return [
     'huihua usage [--provider ID]... [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--timezone IANA] [--json] [--workers 1|2|4]',
-    'huihua-usage [--provider ID]... [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--timezone IANA] [--json] [--workers 1|2|4]',
     '',
     'Read local session usage through Huihua discovery and streaming contracts.',
     'Date bounds are inclusive calendar days in the selected timezone (default UTC).',

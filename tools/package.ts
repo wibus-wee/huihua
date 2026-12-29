@@ -57,7 +57,7 @@ export async function packageCheck(): Promise<void> {
     assert.equal(pkg.packageManager, undefined)
     assert.equal(pkg.scripts?.prepack, undefined)
     assert.equal(pkg.scripts?.prepare, undefined)
-    assert.deepEqual(pkg.bin, { 'huihua': './dist/cli.js', 'huihua-usage': './dist/cli.js' })
+    assert.deepEqual(pkg.bin, { huihua: './dist/cli.js' })
     for (const target of Object.values(pkg.exports)) {
       await readFile(join(packageRoot, target.types))
       await readFile(join(packageRoot, target.import))

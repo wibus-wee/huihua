@@ -156,8 +156,7 @@
     }
   },
   "bin": {
-    "huihua": "./dist/cli.js",
-    "huihua-usage": "./dist/cli.js"
+    "huihua": "./dist/cli.js"
   },
   "files": [
     "LICENSE",

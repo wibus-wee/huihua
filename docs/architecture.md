@@ -443,8 +443,8 @@ The [Magpie research note](magpie-research.md) records the session-acquisition, 
 
 ### Compiled Usage executable
 
-The usage report executable ships directly in the main `huihua` package: `package.json` exposes `bin.huihua` and `bin.huihua-usage` as `./dist/cli.js`, and the root `tsdown.config.ts` emits the `cli` and `cli-worker` entries.
-Source remains TypeScript under `src/cli`: the entry accepts `huihua usage ...`, `huihua-usage ...` and direct flags, composes the existing registry, and lazily imports provider entry modules so selected-provider startup loads neither the root composition nor unselected providers.
+The usage report executable ships directly in the main `huihua` package: `package.json` exposes `bin.huihua` as `./dist/cli.js`, and the root `tsdown.config.ts` emits the `cli` and `cli-worker` entries.
+Source remains TypeScript under `src/cli`: the entry accepts `huihua usage ...` and direct flags, composes the existing registry, and lazily imports provider entry modules so selected-provider startup loads neither the root composition nor unselected providers.
 The installed package therefore exposes usage reporting immediately after `npm install huihua` without publishing or resolving a separate usage subpackage.
 The former private `@huihua/usage` workspace package was unreleased; it is removed rather than kept as a compatibility package.
 The main build emits the library, declarations, CLI entry and worker in one pass, and the package `files` list already ships `dist`.

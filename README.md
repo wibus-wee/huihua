@@ -199,12 +199,11 @@ usage package is needed:
 
 ```sh
 npx huihua usage --provider claude --since 2026-01-01 --until 2026-01-31 --json
-npx huihua-usage --provider claude --json
 ```
 
-`huihua usage` and its `huihua-usage` alias discover local stores through the public
-scan contracts, stream sessions without retaining full snapshots, and print daily/model
-token totals or the `huihua-usage/v2` JSON report.
+`huihua usage` discovers local stores through the public scan contracts, streams
+sessions without retaining full snapshots, and prints daily/model token totals or the
+`huihua-usage/v2` JSON report.
 They exit nonzero on incomplete discovery, keep partial/unavailable labels and never
 estimate costs unless a caller uses the SDK pricing primitives.
 See the [usage guide](docs/usage-report.md) for options, provider rules and limits.

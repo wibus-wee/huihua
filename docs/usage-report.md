@@ -1,6 +1,6 @@
 # Local usage report
 
-`huihua usage` (with the `huihua-usage` alias) is the built-in usage report CLI shipped by the main `huihua` package; installing `huihua` needs no separate usage subpackage.
+`huihua usage` is the built-in usage report CLI shipped by the main `huihua` package; installing `huihua` needs no separate usage subpackage.
 It discovers through public `sessions.scan()` and streams public `sessions.open(ref)` frames.
 Any reported discovery failure produces a nonzero exit with diagnostics and no report, even when other sources are readable; incomplete source coverage must not look like complete daily totals.
 Claude and Codex expose optional `consumeUsage`: the same provider parser supplies Usage events with recorded model/identity context (same-record Claude facts and provenanced Codex turn contexts), parent-lineage metadata and all diagnostics, without constructing or delivering complete native records.
@@ -15,7 +15,6 @@ After installing `huihua`, or after `pnpm build` in a checkout, run:
 
 ```sh
 npx huihua usage --provider claude --since 2026-01-01 --until 2026-01-31 --timezone America/Los_Angeles --json
-npx huihua-usage --provider claude --json
 node dist/cli.js usage --provider claude --json
 ```
 
@@ -148,7 +147,7 @@ No benchmark result files are retained in the repository.
 ## Architecture decision and compatibility
 
 **Owner:** `src/observe/usage.ts` owns the public usage ledger, provider-aware daily/model/session arithmetic, confidence labels and model evidence projection; `src/cli/report.ts` wraps it with CLI filters, `huihua-usage/v2` schema, semantics labels and formatting.
-The executable entry, worker and option parser are shipped by the main `huihua` package (`bin.huihua` / `bin.huihua-usage`).
+The executable entry, worker and option parser are shipped by the main `huihua` package (`bin.huihua`).
 Source reading/normalization remain provider-owned. `docs/architecture.md` records the decision and `tools/policy.ts` enforces public-only imports, absence of report source decoding/I/O, daily/model v2 output, public ledger reuse and the optional selection capability.
 
 The SDK also exports `estimateUsageCost(observation, price)` and optional ledger pricing for caller-supplied per-million-token rates and tiers.

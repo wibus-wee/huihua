@@ -151,8 +151,7 @@ export async function policy(): Promise<void> {
     scripts: Record<string, string>
   }
   assert.deepEqual(huihuaPackage.bin, {
-    'huihua': './dist/cli.js',
-    'huihua-usage': './dist/cli.js',
+    huihua: './dist/cli.js',
   }, 'installing huihua must expose the usage report CLI directly')
   assert.equal(huihuaPackage.scripts['check:cli'], 'node dist/cli.js usage --help')
   assert.equal(huihuaPackage.scripts['bench:usage'], 'node --experimental-strip-types tools/bench-usage.ts')

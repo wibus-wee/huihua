@@ -3,7 +3,7 @@
 Use Node 22.18+ and the pnpm version pinned in package.json.
 From a checkout, pnpm install installs the development toolchain.
 pnpm build uses tsdown to emit the Huihua library's ESM JavaScript, declarations and the built-in usage CLI entries; tsc only checks types.
-The usage CLI ships directly in the `huihua` package (`bin.huihua` and `bin.huihua-usage`), so there is no separate usage package build.
+The usage CLI ships directly in the `huihua` package (`bin.huihua`), so there is no separate usage package build.
 
 Consumers of the tarball receive JavaScript and generated declarations plus the CLI;
 there is no install-time compilation, native addon, Rust, WASM or downloaded binary.
