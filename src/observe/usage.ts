@@ -1,66 +1,76 @@
-import type { RawRecord, SessionEvent, SessionFrame, SessionRef, Timestamp, UsageFact, UsageFactItem } from 'huihua'
-import { usageObservation } from 'huihua/observe'
+import type { SessionEvent, Timestamp } from '../contracts/event.ts'
+import type { SessionFrame, SessionRef, UsageFact, UsageFactItem } from '../contracts/session.ts'
+import type { RawRecord } from '../contracts/source.ts'
+import type { UsagePrice } from '../contracts/usage.ts'
+import { estimateUsageCost, usageObservation } from '../contracts/usage.ts'
 
-export interface ReportOptions {
+export type UsagePricingResolver = (model: string | null, provider: string) => UsagePrice | undefined
+
+export interface UsageLedgerOptions {
   readonly providers?: readonly string[]
   readonly providerIds?: readonly string[]
   readonly since?: string
   readonly until?: string
   readonly timeZone?: string
+  /** Caller-supplied prices; evaluated once per provider and model, with no catalog lookup or network access. */
+  readonly pricing?: UsagePricingResolver
 }
 
-type Availability = 'complete' | 'partial' | 'unavailable'
-interface TokenTotals {
+export type UsageAvailability = 'complete' | 'partial' | 'unavailable'
+export interface UsageTokenTotals {
   readonly inputTokens: number | null
   readonly outputTokens: number | null
   readonly cacheCreationTokens: number | null
   readonly cacheReadTokens: number | null
   readonly totalTokens: number | null
 }
-interface TokenSummary extends TokenTotals {
-  readonly availability: Availability
-  readonly usageEventCount: number
+export interface UsageCostSummary {
+  readonly currency: string
+  readonly amount: number
+  readonly source: 'estimated'
+  readonly pricedEventCount: number
+  readonly partial: boolean
 }
-interface ModelBreakdown extends TokenSummary {
+export interface UsageTokenSummary extends UsageTokenTotals {
+  readonly availability: UsageAvailability
+  readonly usageEventCount: number
+  /** Present only when a pricing resolver was supplied. */
+  readonly costs?: readonly UsageCostSummary[]
+  /** Mapped token events with positive tokens and no usable price; present only with a pricing resolver. */
+  readonly unpricedUsageEventCount?: number
+}
+export interface UsageModelBreakdown extends UsageTokenSummary {
   readonly provider: string
   readonly model: string | null
 }
-interface DailyUsage extends TokenSummary {
+export interface UsageDailySummary extends UsageTokenSummary {
   readonly date: string | null
   readonly modelsUsed: readonly string[]
-  readonly modelBreakdowns: readonly ModelBreakdown[]
+  readonly modelBreakdowns: readonly UsageModelBreakdown[]
 }
-interface ProviderUsageReport extends TokenSummary {
+export interface UsageProviderSummary extends UsageTokenSummary {
   readonly provider: string
   readonly sessionCount: number
   readonly undatedUsageEventCount: number
   readonly diagnostics: readonly string[]
 }
-interface SessionUsageReport extends TokenSummary {
+export interface UsageSessionSummary extends UsageTokenSummary {
   readonly provider: string
   readonly id: string
   readonly title?: string
   readonly source: SessionRef['source']
   readonly undatedUsageEventCount: number
-  readonly daily: readonly DailyUsage[]
+  readonly daily: readonly UsageDailySummary[]
   readonly diagnostics: readonly string[]
 }
-interface UsageReport {
-  readonly schema: 'huihua-usage/v2'
-  readonly filters: {
-    readonly providers: readonly string[]
-    readonly since?: string
-    readonly until?: string
-    readonly timeZone: string
-  }
+export interface UsageSummary {
   readonly sessionsScanned: number
   readonly usageEventCount: number
   readonly undatedUsageEventCount: number
-  readonly daily: readonly DailyUsage[]
-  readonly totals: TokenSummary
-  readonly providers: readonly ProviderUsageReport[]
-  readonly sessions: readonly SessionUsageReport[]
-  readonly semantics: readonly string[]
+  readonly daily: readonly UsageDailySummary[]
+  readonly totals: UsageTokenSummary
+  readonly providers: readonly UsageProviderSummary[]
+  readonly sessions: readonly UsageSessionSummary[]
 }
 interface MutableTotals {
   inputTokens: number | null
@@ -69,12 +79,18 @@ interface MutableTotals {
   cacheReadTokens: number | null
   totalTokens: number | null
 }
+interface CostAccumulator {
+  readonly byCurrency: Map<string, { amount: number, eventCount: number }>
+  unpricedEvents: number
+  partial: boolean
+}
 interface Aggregate extends MutableTotals {
   partial: boolean
   usageEventCount: number
-  overflow: Set<keyof TokenTotals>
+  overflow: Set<keyof UsageTokenTotals>
+  cost?: CostAccumulator
 }
-interface ModelAccumulator extends Aggregate {
+export interface UsageLedgerGroup extends Aggregate {
   date: string | null
   provider: string
   model: string | null
@@ -85,8 +101,8 @@ interface SessionAccumulator {
   assistant?: { record: number, id?: string, model: string } | undefined
   branches: Map<string, string>
   embeddedModels: WeakMap<object, string> | undefined
-  lastGroup?: ModelAccumulator
-  groups: Map<string, ModelAccumulator>
+  lastGroup?: UsageLedgerGroup
+  groups: Map<string, UsageLedgerGroup>
   diagnostics: Set<string>
   partial: boolean
   usageEventCount: number
@@ -95,17 +111,19 @@ interface SessionAccumulator {
   selectedDate?: string | undefined
 }
 interface Projection {
-  tokens: TokenTotals
+  tokens: UsageTokenTotals
   complete: boolean
   model: string | null
+  cacheAdditional: boolean
+  cacheWrite1hTokens: number | null
 }
 
-/** Private structured-clone transport; no native records/events and no finalized report arithmetic. */
-export interface UsagePartition {
-  readonly schema: 'usage-partition/v1'
+/** Compact structured-clone transport; no native records/events and no finalized report arithmetic. Cost accumulators are included when pricing was configured. */
+export interface UsageLedgerPartition {
+  readonly schema: 'usage-partition/v2'
   readonly sessions: readonly {
     readonly key: string
-    readonly groups: readonly ModelAccumulator[]
+    readonly groups: readonly UsageLedgerGroup[]
     readonly diagnostics: readonly string[]
     readonly partial: boolean
     readonly usageEventCount: number
@@ -116,17 +134,8 @@ export interface UsagePartition {
 
 const noUsage = new Set(['antigravity', 'cursor', 'fx', 'grok', 'morph'])
 const noTokenContract = new Set(['acp', 'devin', 'hermes', 'droid'])
-const tokenKeys: readonly (keyof TokenTotals)[] = ['inputTokens', 'outputTokens', 'cacheCreationTokens', 'cacheReadTokens', 'totalTokens']
-const unavailableTokens: TokenTotals = { inputTokens: null, outputTokens: null, cacheCreationTokens: null, cacheReadTokens: null, totalTokens: null }
-const semantics = [
-  'Daily/model/session totals sum validated native token counters; partial totals include only known components, and null means unavailable rather than zero.',
-  'Repeated native records are retained and counted. Repeated response identities, forks and replay uncertainty mark affected totals partial; this is not deduplicated billable work.',
-  'Cumulative checkpoints without safe request/date allocation are excluded with diagnostics; no snapshot deltas are invented.',
-  'Claude and Pi-style cache counters are additional; Codex cached input is a subset of input and reasoning output is a subset of output.',
-  'Models come from explicit usage, same-record native/normalized facts, or recorded Codex turn context with provenance. Null denotes unknown; no session-wide last-model guess is used.',
-  'Native timestamps determine local calendar dates. Undated usage has a null-date bucket without bounds and is excluded when bounds are active.',
-  'No price estimates, native cost sums or actual billing claims are produced.',
-]
+const tokenKeys: readonly (keyof UsageTokenTotals)[] = ['inputTokens', 'outputTokens', 'cacheCreationTokens', 'cacheReadTokens', 'totalTokens']
+const unavailableTokens: UsageTokenTotals = { inputTokens: null, outputTokens: null, cacheCreationTokens: null, cacheReadTokens: null, totalTokens: null }
 
 function object(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -159,12 +168,36 @@ function knownSum(values: readonly (number | null)[], diagnostics: Set<string>):
   }
   return sum
 }
-function empty(): Aggregate {
-  return { inputTokens: null, outputTokens: null, cacheCreationTokens: null, cacheReadTokens: null, totalTokens: null, partial: false, usageEventCount: 0, overflow: new Set() }
+function empty(costTracked = false): Aggregate {
+  return {
+    inputTokens: null,
+    outputTokens: null,
+    cacheCreationTokens: null,
+    cacheReadTokens: null,
+    totalTokens: null,
+    partial: false,
+    usageEventCount: 0,
+    overflow: new Set(),
+    ...(costTracked ? { cost: { byCurrency: new Map(), unpricedEvents: 0, partial: false } } : {}),
+  }
 }
-function merge(target: Aggregate, next: TokenTotals & { readonly overflow?: ReadonlySet<keyof TokenTotals> }, partial: boolean, eventCount = 0): void {
+function mergeCost(target: Aggregate, next: Aggregate): void {
+  if (target.cost === undefined || next.cost === undefined)
+    return
+  target.cost.partial ||= next.cost.partial
+  target.cost.unpricedEvents += next.cost.unpricedEvents
+  for (const [currency, row] of next.cost.byCurrency) {
+    const current = target.cost.byCurrency.get(currency) ?? { amount: 0, eventCount: 0 }
+    current.amount += row.amount
+    current.eventCount += row.eventCount
+    target.cost.byCurrency.set(currency, current)
+  }
+}
+function merge(target: Aggregate, next: UsageTokenTotals & { readonly overflow?: ReadonlySet<keyof UsageTokenTotals>, readonly cost?: CostAccumulator }, partial: boolean, eventCount = 0): void {
   target.partial ||= partial
   target.usageEventCount += eventCount
+  if (next.cost !== undefined)
+    mergeCost(target, next as Aggregate)
   for (const field of tokenKeys) {
     if (next.overflow?.has(field)) {
       target[field] = null
@@ -185,7 +218,19 @@ function merge(target: Aggregate, next: TokenTotals & { readonly overflow?: Read
     }
   }
 }
-function summary(value: Aggregate, forcePartial = false): TokenSummary {
+function summary(value: Aggregate, forcePartial = false): UsageTokenSummary {
+  const cost = value.cost
+  const costs = cost === undefined
+    ? undefined
+    : [...cost.byCurrency]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([currency, row]): UsageCostSummary => ({
+          currency,
+          amount: row.amount,
+          source: 'estimated',
+          pricedEventCount: row.eventCount,
+          partial: value.partial || forcePartial || cost.partial,
+        }))
   return {
     inputTokens: value.inputTokens,
     outputTokens: value.outputTokens,
@@ -194,6 +239,7 @@ function summary(value: Aggregate, forcePartial = false): TokenSummary {
     totalTokens: value.totalTokens,
     availability: value.totalTokens === null ? 'unavailable' : value.partial || forcePartial ? 'partial' : 'complete',
     usageEventCount: value.usageEventCount,
+    ...(costs === undefined || cost === undefined ? {} : { costs, unpricedUsageEventCount: cost.unpricedEvents }),
   }
 }
 function sameRecordModel(provider: string, event: UsageFact, session: SessionAccumulator): string | null {
@@ -231,6 +277,7 @@ function project(provider: string, event: UsageFact, session: SessionAccumulator
   const model = sameRecordModel(provider, event, session)
   let input: unknown, output: unknown, write: unknown, read: unknown, total: unknown
   let cacheAdditional = true
+  let cacheWrite1hTokens: number | null = null
   let completeScope = true
   if (provider === 'claude') {
     input = value.input_tokens
@@ -242,11 +289,13 @@ function project(provider: string, event: UsageFact, session: SessionAccumulator
       const five = count(tiers.ephemeral_5m_input_tokens, 'cache_creation.ephemeral_5m_input_tokens', diagnostics)
       const hour = count(tiers.ephemeral_1h_input_tokens, 'cache_creation.ephemeral_1h_input_tokens', diagnostics)
       write = five !== null && hour !== null ? knownSum([five, hour], diagnostics) : undefined
+      cacheWrite1hTokens = hour
     }
     else if (write !== undefined && value.cache_creation !== undefined) {
       const tiers = object(value.cache_creation)
       const five = count(tiers.ephemeral_5m_input_tokens, 'cache_creation.ephemeral_5m_input_tokens', diagnostics)
       const hour = count(tiers.ephemeral_1h_input_tokens, 'cache_creation.ephemeral_1h_input_tokens', diagnostics)
+      cacheWrite1hTokens = hour
       const root = count(write, 'cache creation', diagnostics)
       if (root !== null && five !== null && hour !== null && root !== knownSum([five, hour], diagnostics)) {
         completeScope = false
@@ -276,15 +325,18 @@ function project(provider: string, event: UsageFact, session: SessionAccumulator
         output: count(value.output, 'output', diagnostics),
         cacheRead: count(value.cacheRead, 'cache read', diagnostics),
         cacheWrite: count(value.cacheWrite, 'cache write', diagnostics),
+        cacheWrite1h: count(value.cacheWrite1h, 'cache write 1h', diagnostics),
         total: count(value.totalTokens, 'total', diagnostics),
       },
       cacheReadIsSubsetOfInput: false,
+      cacheWriteIsSubsetOfInput: false,
       countersAreCumulative: false,
       scope: 'response',
     })
     input = observation.tokens?.input
     output = observation.tokens?.output
     write = observation.tokens?.cacheWrite
+    cacheWrite1hTokens = observation.tokens?.cacheWrite1h ?? null
     read = observation.tokens?.cacheRead
     total = observation.tokens?.total
     if (session.ref.metadata.parentSession !== undefined) {
@@ -384,7 +436,13 @@ function project(provider: string, event: UsageFact, session: SessionAccumulator
   }
   if (!complete)
     diagnostics.add('Token totals are partial: missing components or ambiguous counter scope are not treated as zero.')
-  return { tokens: { inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens, totalTokens: nativeTotal ?? componentSum }, complete, model }
+  return {
+    tokens: { inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens, totalTokens: nativeTotal ?? componentSum },
+    complete,
+    model,
+    cacheAdditional,
+    cacheWrite1hTokens: cacheWrite1hTokens !== null && cacheCreationTokens !== null && cacheWrite1hTokens <= cacheCreationTokens ? cacheWrite1hTokens : null,
+  }
 }
 function identity(provider: string, event: UsageFact, session: SessionAccumulator): string | undefined {
   if (provider === 'claude') {
@@ -426,26 +484,26 @@ function calendarDay(value: number, formatter: Intl.DateTimeFormat): string {
 function refKey(ref: SessionRef): string {
   return JSON.stringify([ref.provider, ref.source])
 }
-function groupOf(session: SessionAccumulator, date: string | null, model: string | null): ModelAccumulator {
+function groupOf(session: SessionAccumulator, date: string | null, model: string | null, costTracked: boolean): UsageLedgerGroup {
   if (session.lastGroup?.date === date && session.lastGroup.model === model)
     return session.lastGroup
   const key = JSON.stringify([date, model])
   let group = session.groups.get(key)
   if (group === undefined) {
-    group = { ...empty(), date, provider: session.ref.provider, model }
+    group = { ...empty(costTracked), date, provider: session.ref.provider, model }
     session.groups.set(key, group)
   }
   session.lastGroup = group
   return group
 }
-function daily(groups: readonly ModelAccumulator[], partial = false): DailyUsage[] {
-  const days = new Map<string | null, { total: Aggregate, models: Map<string, ModelAccumulator> }>()
+function daily(groups: readonly UsageLedgerGroup[], partial = false, costTracked = false): UsageDailySummary[] {
+  const days = new Map<string | null, { total: Aggregate, models: Map<string, UsageLedgerGroup> }>()
   for (const group of groups) {
-    const day = days.get(group.date) ?? { total: empty(), models: new Map<string, ModelAccumulator>() }
+    const day = days.get(group.date) ?? { total: empty(costTracked), models: new Map<string, UsageLedgerGroup>() }
     days.set(group.date, day)
     merge(day.total, group, partial || group.partial, group.usageEventCount)
     const key = JSON.stringify([group.provider, group.model])
-    const model = day.models.get(key) ?? { ...empty(), date: group.date, provider: group.provider, model: group.model }
+    const model = day.models.get(key) ?? { ...empty(costTracked), date: group.date, provider: group.provider, model: group.model }
     merge(model, group, partial || group.partial, group.usageEventCount)
     day.models.set(key, model)
   }
@@ -456,31 +514,36 @@ function daily(groups: readonly ModelAccumulator[], partial = false): DailyUsage
     modelBreakdowns: [...day.models.values()].sort((a, b) => JSON.stringify([a.provider, a.model]).localeCompare(JSON.stringify([b.provider, b.model]))).map(model => ({ provider: model.provider, model: model.model, ...summary(model) })),
   }))
 }
-function aggregate(groups: readonly ModelAccumulator[], partial: boolean, eventCount: number): Aggregate {
-  const result = empty()
+function aggregate(groups: readonly UsageLedgerGroup[], partial: boolean, eventCount: number, costTracked = false): Aggregate {
+  const result = empty(costTracked)
   for (const group of groups)
     merge(result, group, partial || group.partial)
   result.usageEventCount = eventCount
   return result
 }
 
-export class UsageReportBuilder {
+export class UsageLedger {
   readonly #timeZone: string
   readonly #formatter: Intl.DateTimeFormat | undefined
-  readonly #options: ReportOptions
+  readonly #options: UsageLedgerOptions
   readonly #selected: Set<string> | undefined
   readonly #sessions = new Map<string, SessionAccumulator>()
   readonly #providerIds: readonly string[]
   readonly #identities = new Map<string, SessionAccumulator>()
   readonly #imported = new Set<string>()
+  readonly #pricing: UsagePricingResolver | undefined
+  readonly #priceCache = new Map<string, UsagePrice | undefined>()
   #lastRef: SessionRef | undefined
   #lastSession: SessionAccumulator | undefined
   #utcDay: number | undefined
   #utcDate = ''
 
-  constructor(refs: readonly SessionRef[], options: ReportOptions = {}) {
+  constructor(refs: readonly SessionRef[], options: UsageLedgerOptions = {}) {
     this.#timeZone = options.timeZone ?? 'UTC'
     this.#options = options
+    if (options.pricing !== undefined && typeof options.pricing !== 'function')
+      throw new TypeError('usage pricing must be a resolver function')
+    this.#pricing = options.pricing
     this.#selected = options.providers === undefined ? undefined : new Set(options.providers)
     this.#formatter = this.#timeZone === 'UTC' ? undefined : new Intl.DateTimeFormat('en-CA', { timeZone: this.#timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
     if (options.since !== undefined && !isCalendarDate(options.since))
@@ -618,8 +681,10 @@ export class UsageReportBuilder {
       session.partial = true
     if (projection?.model === null)
       session.diagnostics.add('Model is unavailable for some usage; it is grouped under unknown instead of inferred from another record.')
-    const group = groupOf(session, date, projection?.model ?? null)
+    const group = groupOf(session, date, projection?.model ?? null, this.#pricing !== undefined)
     merge(group, projection?.tokens ?? unavailableTokens, projection === undefined || !projection.complete || projection.model === null || date === null, 1)
+    if (projection !== undefined)
+      this.#addCost(group, ref.provider, projection, event)
     const id = identity(ref.provider, event, session)
     if (id !== undefined) {
       const identityKey = JSON.stringify([ref.provider, ['claude', 'codex'].includes(ref.provider) ? null : ref.source, id])
@@ -647,10 +712,67 @@ export class UsageReportBuilder {
         const advisorModel = text(value.model) ?? null
         if (advisorModel === null)
           session.diagnostics.add('Advisor model is absent; its explicit token counters are grouped under unknown.')
-        const advisorGroup = groupOf(session, date, advisorModel)
+        const advisorGroup = groupOf(session, date, advisorModel, this.#pricing !== undefined)
         merge(advisorGroup, advisor.tokens, !advisor.complete || advisorModel === null || date === null)
+        this.#addCost(advisorGroup, 'claude', { ...advisor, model: advisorModel }, advisorEvent)
       }
     }
+  }
+
+  #priceFor(provider: string, model: string | null): UsagePrice | undefined {
+    const key = JSON.stringify([provider, model])
+    if (this.#priceCache.has(key))
+      return this.#priceCache.get(key)
+    const price = this.#pricing?.(model, provider)
+    this.#priceCache.set(key, price)
+    return price
+  }
+
+  #addCost(group: UsageLedgerGroup, provider: string, projection: Projection, event: UsageFact): void {
+    const book = group.cost
+    if (book === undefined || this.#pricing === undefined)
+      return
+    const tokens: Partial<Record<'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'cacheWrite1h' | 'total', number>> = {}
+    if (projection.tokens.inputTokens !== null)
+      tokens.input = projection.tokens.inputTokens
+    if (projection.tokens.outputTokens !== null)
+      tokens.output = projection.tokens.outputTokens
+    if (projection.tokens.cacheReadTokens !== null)
+      tokens.cacheRead = projection.tokens.cacheReadTokens
+    if (projection.tokens.cacheCreationTokens !== null)
+      tokens.cacheWrite = projection.tokens.cacheCreationTokens
+    if (projection.cacheWrite1hTokens !== null)
+      tokens.cacheWrite1h = projection.cacheWrite1hTokens
+    if (projection.tokens.totalTokens !== null)
+      tokens.total = projection.tokens.totalTokens
+    const total = projection.tokens.totalTokens
+    const billable = [projection.tokens.inputTokens, projection.tokens.outputTokens, projection.tokens.cacheCreationTokens, projection.tokens.cacheReadTokens, total]
+      .some(value => value !== null && value > 0)
+    if (!billable)
+      return
+    const price = this.#priceFor(provider, projection.model)
+    if (price === undefined) {
+      book.unpricedEvents += 1
+      return
+    }
+    const observation = usageObservation({
+      native: event.data.usage,
+      tokens,
+      cacheReadIsSubsetOfInput: !projection.cacheAdditional,
+      cacheWriteIsSubsetOfInput: !projection.cacheAdditional,
+      countersAreCumulative: false,
+    })
+    const cost = estimateUsageCost(observation, price)
+    if (cost === undefined) {
+      book.unpricedEvents += 1
+      return
+    }
+    const row = book.byCurrency.get(cost.currency) ?? { amount: 0, eventCount: 0 }
+    row.amount += cost.amount
+    row.eventCount += 1
+    book.byCurrency.set(cost.currency, row)
+    if (cost.partial === true)
+      book.partial = true
   }
 
   #calendarDay(time: number): string {
@@ -676,10 +798,10 @@ export class UsageReportBuilder {
     session.selectedTimestamp = undefined
   }
 
-  partition(): UsagePartition {
+  partition(): UsageLedgerPartition {
     for (const session of this.#sessions.values()) this.end(session.ref)
     return {
-      schema: 'usage-partition/v1',
+      schema: 'usage-partition/v2',
       sessions: Array.from(this.#sessions, ([key, session]) => ({
         key,
         groups: [...session.groups.values()],
@@ -692,8 +814,8 @@ export class UsageReportBuilder {
     }
   }
 
-  importPartition(partition: UsagePartition): void {
-    if (partition.schema !== 'usage-partition/v1')
+  importPartition(partition: UsageLedgerPartition): void {
+    if (partition.schema !== 'usage-partition/v2')
       throw new TypeError('unsupported usage partition')
     const keys = new Set<string>()
     for (const state of partition.sessions) {
@@ -708,7 +830,12 @@ export class UsageReportBuilder {
     for (const state of partition.sessions) {
       const session = this.#sessions.get(state.key)!
       this.end(session.ref)
-      session.groups = new Map(state.groups.map(group => [JSON.stringify([group.date, group.model]), group]))
+      session.groups = new Map(state.groups.map((group) => {
+        if (this.#pricing !== undefined)
+          return [JSON.stringify([group.date, group.model]), group] as const
+        const { cost: _cost, ...withoutCost } = group
+        return [JSON.stringify([group.date, group.model]), withoutCost] as const
+      }))
       delete session.lastGroup
       session.diagnostics = new Set(state.diagnostics)
       session.partial = state.partial
@@ -731,8 +858,9 @@ export class UsageReportBuilder {
     this.#lastSession = undefined
   }
 
-  finish(): UsageReport {
-    const allGroups: ModelAccumulator[] = []
+  finish(): UsageSummary {
+    const costTracked = this.#pricing !== undefined
+    const allGroups: UsageLedgerGroup[] = []
     const byProvider = new Map<string, { aggregate: Aggregate, sessions: number, undated: number, diagnostics: Set<string> }>()
     for (const provider of this.#providerIds) {
       const diagnostics = new Set<string>()
@@ -740,16 +868,16 @@ export class UsageReportBuilder {
         diagnostics.add('Huihua has no native usage mapping for this provider; token totals are unavailable.')
       else if (noTokenContract.has(provider))
         diagnostics.add('Native fields do not establish an additive token contract; token totals are unavailable.')
-      byProvider.set(provider, { aggregate: empty(), sessions: 0, undated: 0, diagnostics })
+      byProvider.set(provider, { aggregate: empty(costTracked), sessions: 0, undated: 0, diagnostics })
     }
-    const sessionReports = Array.from(this.#sessions.values(), (session): SessionUsageReport => {
+    const sessionReports = Array.from(this.#sessions.values(), (session): UsageSessionSummary => {
       this.end(session.ref)
       const groups = [...session.groups.values()]
       if (session.partial) {
         for (const group of groups) group.partial = true
       }
       allGroups.push(...groups)
-      const total = aggregate(groups, session.partial, session.usageEventCount)
+      const total = aggregate(groups, session.partial, session.usageEventCount, costTracked)
       if (total.overflow.size > 0)
         session.diagnostics.add('Token aggregation exceeds the safe integer range; affected fields are unavailable.')
       const provider = byProvider.get(session.ref.provider)
@@ -766,52 +894,30 @@ export class UsageReportBuilder {
         source: session.ref.source,
         ...summary(total, session.partial),
         undatedUsageEventCount: session.undatedUsageEventCount,
-        daily: daily(groups, session.partial),
+        daily: daily(groups, session.partial, costTracked),
         diagnostics: [...session.diagnostics].sort(),
       }
     }).sort((a, b) => JSON.stringify([a.provider, a.source, a.id]).localeCompare(JSON.stringify([b.provider, b.source, b.id])))
-    const providers = Array.from(byProvider, ([provider, state]): ProviderUsageReport => ({ provider, ...summary(state.aggregate), sessionCount: state.sessions, undatedUsageEventCount: state.undated, diagnostics: [...state.diagnostics, ...(state.aggregate.overflow.size > 0 ? ['Token aggregation exceeds the safe integer range; affected fields are unavailable.'] : [])].sort() }))
+    const providers = Array.from(byProvider, ([provider, state]): UsageProviderSummary => ({ provider, ...summary(state.aggregate), sessionCount: state.sessions, undatedUsageEventCount: state.undated, diagnostics: [...state.diagnostics, ...(state.aggregate.overflow.size > 0 ? ['Token aggregation exceeds the safe integer range; affected fields are unavailable.'] : [])].sort() }))
     const events = sessionReports.reduce((sum, session) => sum + session.usageEventCount, 0)
-    const total = aggregate(allGroups, sessionReports.some(session => session.availability !== 'complete' && session.usageEventCount > 0), events)
+    const total = aggregate(allGroups, sessionReports.some(session => session.availability !== 'complete' && session.usageEventCount > 0), events, costTracked)
     return {
-      schema: 'huihua-usage/v2',
-      filters: {
-        providers: this.#selected === undefined ? this.#providerIds : [...this.#selected].sort(),
-        ...(this.#options.since === undefined ? {} : { since: this.#options.since }),
-        ...(this.#options.until === undefined ? {} : { until: this.#options.until }),
-        timeZone: this.#timeZone,
-      },
       sessionsScanned: sessionReports.length,
       usageEventCount: events,
       undatedUsageEventCount: sessionReports.reduce((sum, session) => sum + session.undatedUsageEventCount, 0),
-      daily: daily(allGroups),
+      daily: daily(allGroups, false, costTracked),
       totals: summary(total),
       providers,
       sessions: sessionReports,
-      semantics,
     }
   }
 }
 
-export function createUsageReport(refs: readonly SessionRef[], frames: ReadonlyMap<string, readonly SessionFrame[]>, options: ReportOptions = {}): UsageReport {
-  const builder = new UsageReportBuilder(refs, options)
+export function createUsageSummary(refs: readonly SessionRef[], frames: ReadonlyMap<string, readonly SessionFrame[]>, options: UsageLedgerOptions = {}): UsageSummary {
+  const ledger = new UsageLedger(refs, options)
   for (const ref of refs) {
-    for (const frame of frames.get(refKey(ref)) ?? []) builder.add(ref, frame)
-    builder.end(ref)
+    for (const frame of frames.get(refKey(ref)) ?? []) ledger.add(ref, frame)
+    ledger.end(ref)
   }
-  return builder.finish()
-}
-export function formatUsageReport(report: UsageReport): string {
-  const header = ['DATE', 'PROVIDER / MODEL', 'INPUT', 'OUTPUT', 'CACHE WRITE', 'CACHE READ', 'TOTAL', 'STATUS']
-  const row = (date: string, model: string, tokens: TokenSummary): string[] => [date, model, ...tokenKeys.map(field => tokens[field] === null ? 'unavailable' : tokens[field].toLocaleString('en-US')), tokens.availability]
-  const rows = [header]
-  for (const day of report.daily) {
-    rows.push(row(day.date ?? 'undated', 'all models', day))
-    for (const model of day.modelBreakdowns) rows.push(row('', `${model.provider} / ${model.model ?? 'unknown'}`, model))
-  }
-  rows.push(row('TOTAL', 'all models', report.totals))
-  const widths = header.map((_, index) => Math.max(...rows.map(cells => cells[index]!.length)))
-  const table = rows.map(cells => cells.map((cell, index) => cell.padEnd(widths[index]!)).join('  ')).join('\n')
-  const diagnostics = report.providers.flatMap(provider => provider.diagnostics.map(message => `[${provider.provider}] ${message}`))
-  return [table, '', `${report.sessionsScanned} sessions; timezone ${report.filters.timeZone}. Partial totals include only known counters; unavailable is not zero.`, ...(report.undatedUsageEventCount > 0 ? [`${report.undatedUsageEventCount} usage events have no usable timestamp.`] : []), ...diagnostics].join('\n')
+  return ledger.finish()
 }

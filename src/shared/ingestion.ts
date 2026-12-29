@@ -472,6 +472,8 @@ export interface JsonlAdapter {
   metadataFiles?: (path: string) => readonly string[] | Promise<readonly string[]>
   time?: (native: unknown) => Session['updatedAt']
   accepts?: (path: string, candidate: JsonlCandidate) => boolean
+  /** Optional directory-pruning predicate for discovery traversal. */
+  descend?: (path: string, candidate: JsonlCandidate) => boolean
   /** Discovery only: false rejects a candidate; identity overrides provisional metadata. */
   identify?: (input: JsonlCandidate & {
     readonly header: readonly unknown[]
@@ -757,7 +759,13 @@ export function jsonlProvider(adapter: JsonlAdapter): SessionProvider & {
           return { records: [], metadata, rejected: { type: 'failure', failure: scanFailure(adapter.id, error, { path }) } }
         }
       }
-      const traversal = files(roots, p => adapter.accepts?.(p, candidate(p)) ?? p.endsWith('.jsonl'), options, adapter.id)[Symbol.asyncIterator]()
+      const traversal = files(
+        roots,
+        p => adapter.accepts?.(p, candidate(p)) ?? p.endsWith('.jsonl'),
+        options,
+        adapter.id,
+        adapter.descend === undefined ? undefined : p => adapter.descend!(p, candidate(p)),
+      )[Symbol.asyncIterator]()
       for await (const item of prefetch<Item, Reads>(
         8,
         async () => traversal.next(),

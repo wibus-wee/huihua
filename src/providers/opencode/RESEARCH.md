@@ -21,10 +21,10 @@ Fixtures are synthetic schema contracts, not private user history.
 
 ## Implementation decisions
 
-The message/part reader performs one message-table pass and one part-table pass per selected session.
-It groups selected parts, retains selected-session orphans, and uses all native message IDs to avoid mislabeling foreign-session parts as orphans.
+The SQLite reader uses the shared native-index lookup helper for `session_message`, `message`, `part` and auxiliary `session_id` tables when plain-column ascending indexes exist, and otherwise performs one message-table pass and one part-table pass per selected session.
+It groups selected parts (including cross-session `message_id` references), retains selected-session orphans, and checks candidate orphan IDs against `message` only when candidates exist so foreign-session parts are not mislabeled as orphans.
 Existing native message ordering and part-ID ordering remain unchanged.
-The regression checks exact selected evidence, orphan diagnostics and traversal counts, rather than inferring performance from compilation or running a benchmark.
+Regressions check exact indexed-vs-unindexed equivalence, orphan diagnostics and table-scan counts, rather than inferring performance from compilation or running a benchmark.
 
 [Provider coverage and format ownership](../../../docs/architecture.md#provider-coverage-and-format-ownership)
 owns the behavior inventory; [Dependency and ingestion decisions](../../../docs/architecture.md#dependency-and-ingestion-decisions)

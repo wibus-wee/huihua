@@ -18,8 +18,13 @@ export function parseUsageArgs(values: readonly string[]): UsageCliOptions {
     help: boolean
     workers: number
   } = { providers: [], timeZone: 'UTC', json: false, help: false, workers: 1 }
-  // pnpm 12 forwards the script argument separator literally.
-  for (let index = values[0] === '--' ? 1 : 0; index < values.length; index += 1) {
+  // Accept the installed subcommand form and pnpm 12's literal script separator.
+  let start = 0
+  if (values[start] === 'usage')
+    start += 1
+  if (values[start] === '--')
+    start += 1
+  for (let index = start; index < values.length; index += 1) {
     const arg = values[index]!
     if (arg === '--help' || arg === '-h') {
       result.help = true

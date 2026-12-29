@@ -1037,6 +1037,33 @@ export class SqliteReader {
     }
   }
 }
+export async function selectRows(
+  db: SqliteReader,
+  table: string,
+  column: string,
+  value: string,
+  signal?: AbortSignal,
+): Promise<Row[]> {
+  const index = db.indexes(table).find(candidate => candidate.columns[0] === column)
+  if (index !== undefined) {
+    const found: { rowid: number | bigint, row: Row }[] = []
+    for (const rowid of await db.rowIds(index, [value])) {
+      signal?.throwIfAborted()
+      const row = await db.rowById(table, rowid)
+      if (row !== undefined)
+        found.push({ rowid, row })
+    }
+    found.sort((a, b) => (a.rowid < b.rowid ? -1 : a.rowid > b.rowid ? 1 : 0))
+    return found.map(entry => entry.row)
+  }
+  const rows: Row[] = []
+  for await (const row of db.rows(table)) {
+    signal?.throwIfAborted()
+    if (row[column] === value)
+      rows.push(row)
+  }
+  return rows
+}
 export function binarySafe(value: unknown): unknown {
   if (Buffer.isBuffer(value))
     return { native_bytes: [...value] }

@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import type { FrameSelection } from 'huihua'
 import { sessions } from 'huihua'
 
-import { UsageReportBuilder } from '../src/report.ts'
+import { UsageReportBuilder } from '../src/cli/report.ts'
 
 const standardModes = ['full', 'selected', 'callback', 'usage', 'iterator-cli', 'cli', 'ccusage'] as const
 const control = { facts: false, batchDecode: false, pushdown: false, concurrency: 1 }
@@ -31,7 +31,7 @@ const experiments = {
 } as const
 type Mode = typeof standardModes[number] | keyof typeof experiments | 'baseline' | 'metadata-cli' | 'published-2-cli' | 'published-4-cli'
 const fields = ['inputTokens', 'outputTokens', 'cacheCreationTokens', 'cacheReadTokens', 'totalTokens'] as const
-const root = fileURLToPath(new URL('../../../', import.meta.url))
+const root = fileURLToPath(new URL('../', import.meta.url))
 const script = fileURLToPath(import.meta.url)
 const until = '2026-01-03'
 
@@ -105,7 +105,7 @@ async function measure(mode: Mode, config: string, binary: string, iteratorCli: 
   const args = mode === 'ccusage'
     ? ['claude', 'daily', '--since', '20260101', '--until', end.replaceAll('-', ''), '--timezone', 'UTC', '--json', '--mode', 'display', '--no-cost']
     : published !== undefined || mode === 'cli' || mode === 'baseline' || mode === 'metadata-cli' || mode === 'iterator-cli' || wrappers[mode] !== undefined
-      ? [mode === 'baseline' ? baseline! : mode === 'metadata-cli' ? metadataCli! : mode === 'iterator-cli' ? iteratorCli : wrappers[mode] ?? join(root, 'packages/usage/dist/cli.js'), '--provider', 'claude', '--since', '2026-01-01', '--until', end, '--timezone', 'UTC', '--json', ...published === undefined ? [] : ['--workers', published]]
+      ? [mode === 'baseline' ? baseline! : mode === 'metadata-cli' ? metadataCli! : mode === 'iterator-cli' ? iteratorCli : wrappers[mode] ?? join(root, 'dist/cli.js'), '--provider', 'claude', '--since', '2026-01-01', '--until', end, '--timezone', 'UTC', '--json', ...published === undefined ? [] : ['--workers', published]]
       : [script, '--worker', mode, end]
   const command = mode === 'ccusage' ? binary : process.execPath
   const start = process.hrtime.bigint()
@@ -233,14 +233,14 @@ async function benchmark(binary: string, outputPath: string, baseline?: string, 
       const rows = results.filter(row => row.workload === input.workload && row.mode === mode)
       return { workload: input.workload, mode, fullOutputMs: median(rows.map(row => row.fullOutputMs)), firstOutputMs: median(rows.map(row => row.firstOutputMs)), peakRssKb: median(rows.map(row => row.peakRssKb)), outputBytes: rows[0]!.outputBytes, outputSha256: rows[0]!.outputSha256 }
     }))
-    const sources = Object.fromEntries(await Promise.all(['packages/usage/src/report.ts', 'packages/usage/src/cli.ts', 'packages/usage/src/worker.ts', 'packages/usage/src/options.ts', 'packages/usage/package.json', 'packages/usage/tsdown.config.ts', ...(await readdir(join(root, 'packages/usage/dist'))).filter(path => path.endsWith('.js')).map(path => `packages/usage/dist/${path}`), 'packages/usage/tools/bench.ts', 'src/shared/jsonl.ts', 'src/shared/ingestion.ts', 'src/providers/claude/index.ts', 'src/providers/codex/index.ts', 'src/contracts/session.ts', 'src/contracts/provider.ts', 'src/registry.ts', 'package.json', 'tsdown.config.ts'].map(async path => [path, sha256(await readFile(join(root, path)))] as const)))
+    const sources = Object.fromEntries(await Promise.all(['src/cli/report.ts', 'src/cli/index.ts', 'src/cli/worker.ts', 'src/cli/options.ts', 'src/observe/usage.ts', 'src/observe/metrics.ts', ...(await readdir(join(root, 'dist'), { recursive: true })).filter(path => path.endsWith('.js')).map(path => `dist/${path}`), 'tools/bench-usage.ts', 'src/shared/jsonl.ts', 'src/shared/ingestion.ts', 'src/providers/claude/index.ts', 'src/providers/codex/index.ts', 'src/contracts/session.ts', 'src/contracts/provider.ts', 'src/contracts/usage.ts', 'src/registry.ts', 'package.json', 'tsdown.config.ts'].map(async path => [path, sha256(await readFile(join(root, path)))] as const)))
     const baselinePackage = baseline === undefined ? undefined : join(dirname(baseline), '../node_modules/huihua')
     const baselineConsumerPackage = baseline === undefined ? undefined : await readFile(join(dirname(baseline), '../package.json')).catch(() => undefined)
     const baselineDist = baselinePackage === undefined ? undefined : Object.fromEntries(await Promise.all((await readdir(join(baselinePackage, 'dist'), { recursive: true })).filter(path => path.endsWith('.js') || path.endsWith('.d.ts')).sort().map(async path => [path, sha256(await readFile(join(baselinePackage, 'dist', path)))] as const)))
     const metadata = {
       node: process.version,
       huihua: (JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as { version: string }).version,
-      usageCli: (JSON.parse(await readFile(join(root, 'packages/usage/package.json'), 'utf8')) as { version: string }).version,
+      usageCli: (JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as { version: string }).version,
       ccusage: execFileSync(binary, ['--version'], { encoding: 'utf8' }).trim(),
       binarySha256: sha256(await readFile(binary)),
       packageManager: 'pnpm@12.4.2',
@@ -278,7 +278,7 @@ async function main(): Promise<void> {
     await worker(argv[1] ?? 'full', argv[2] ?? until)
   }
   else {
-    assert.ok(argv[0] !== undefined && argv[1] !== undefined, 'Usage: pnpm --filter @huihua/usage bench -- <ccusage-binary> <results.json> [previous-cli.ts-or-js] [--final|--cpu] [--metadata=compiled-cli]')
+    assert.ok(argv[0] !== undefined && argv[1] !== undefined, 'Usage: pnpm run bench:usage -- <ccusage-binary> <results.json> [previous-cli.ts-or-js] [--final|--cpu] [--metadata=compiled-cli]')
     const previous = argv[2]?.startsWith('--') ? undefined : argv[2]
     const metadata = argv.find(value => value.startsWith('--metadata='))?.slice('--metadata='.length)
     await benchmark(resolve(argv[0]), resolve(argv[1]), previous === undefined ? undefined : resolve(previous), argv.includes('--final'), argv.includes('--cpu'), metadata === undefined ? undefined : resolve(metadata), argv.includes('--published'))

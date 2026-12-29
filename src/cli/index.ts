@@ -1,43 +1,45 @@
 #!/usr/bin/env node
+import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { isMainThread, Worker } from 'node:worker_threads'
 
-import type { FrameSelection, OpenSession, SessionFrame, SessionProvider, SessionRef, Timestamp, UsageFactItem } from 'huihua'
-import { createSessionRegistry } from 'huihua/registry'
-
+import type { Timestamp } from '../contracts/event.ts'
+import type { SessionProvider } from '../contracts/provider.ts'
+import type { FrameSelection, OpenSession, SessionFrame, SessionRef, UsageFactItem } from '../contracts/session.ts'
+import { createSessionRegistry } from '../registry.ts'
 import { parseUsageArgs } from './options.ts'
 import type { UsagePartition } from './report.ts'
 import { formatUsageReport, UsageReportBuilder } from './report.ts'
 
-// Consumer composition uses public provider modules; discovery and parsing remain provider-owned.
+// The CLI composes provider entries lazily; discovery and parsing remain provider-owned.
 const providers: Readonly<Record<string, () => Promise<SessionProvider>>> = {
-  claude: async () => (await import('huihua/providers/claude')).claudeProvider,
-  codex: async () => (await import('huihua/providers/codex')).codexProvider,
-  cursor: async () => (await import('huihua/providers/cursor')).cursorProvider,
-  opencode: async () => (await import('huihua/providers/opencode')).opencodeProvider,
-  pi: async () => (await import('huihua/providers/pi')).piProvider,
-  acp: async () => (await import('huihua/providers/acp')).acpProvider,
-  antigravity: async () => (await import('huihua/providers/antigravity')).antigravityProvider,
-  grok: async () => (await import('huihua/providers/grok')).grokProvider,
-  kimi: async () => (await import('huihua/providers/kimi')).kimiProvider,
-  oar: async () => (await import('huihua/providers/oar')).oarProvider,
-  morph: async () => (await import('huihua/providers/morph')).morphProvider,
-  copilot: async () => (await import('huihua/providers/copilot')).copilotProvider,
-  openclaw: async () => (await import('huihua/providers/openclaw')).openclawProvider,
-  qwen: async () => (await import('huihua/providers/qwen')).qwenProvider,
-  droid: async () => (await import('huihua/providers/droid')).droidProvider,
-  deepseek: async () => (await import('huihua/providers/deepseek')).deepseekProvider,
-  cline: async () => (await import('huihua/providers/cline')).clineProvider,
-  fx: async () => (await import('huihua/providers/fx')).fxProvider,
-  devin: async () => (await import('huihua/providers/devin')).devinProvider,
-  hermes: async () => (await import('huihua/providers/hermes')).hermesProvider,
+  claude: async () => (await import('../providers/claude/index.ts')).claudeProvider,
+  codex: async () => (await import('../providers/codex/index.ts')).codexProvider,
+  cursor: async () => (await import('../providers/cursor/index.ts')).cursorProvider,
+  opencode: async () => (await import('../providers/opencode/index.ts')).opencodeProvider,
+  pi: async () => (await import('../providers/pi/index.ts')).piProvider,
+  acp: async () => (await import('../providers/acp/index.ts')).acpProvider,
+  antigravity: async () => (await import('../providers/antigravity/index.ts')).antigravityProvider,
+  grok: async () => (await import('../providers/grok/index.ts')).grokProvider,
+  kimi: async () => (await import('../providers/kimi/index.ts')).kimiProvider,
+  oar: async () => (await import('../providers/oar/index.ts')).oarProvider,
+  morph: async () => (await import('../providers/morph/index.ts')).morphProvider,
+  copilot: async () => (await import('../providers/copilot/index.ts')).copilotProvider,
+  openclaw: async () => (await import('../providers/openclaw/index.ts')).openclawProvider,
+  qwen: async () => (await import('../providers/qwen/index.ts')).qwenProvider,
+  droid: async () => (await import('../providers/droid/index.ts')).droidProvider,
+  deepseek: async () => (await import('../providers/deepseek/index.ts')).deepseekProvider,
+  cline: async () => (await import('../providers/cline/index.ts')).clineProvider,
+  fx: async () => (await import('../providers/fx/index.ts')).fxProvider,
+  devin: async () => (await import('../providers/devin/index.ts')).devinProvider,
+  hermes: async () => (await import('../providers/hermes/index.ts')).hermesProvider,
 }
 
 function usage(): string {
   return [
-    'huihua-usage [--provider ID]... [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--timezone IANA] [--json] [--workers 1|2|4]',
+    'huihua usage [--provider ID]... [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--timezone IANA] [--json] [--workers 1|2|4]',
     '',
     'Read local session usage through Huihua discovery and streaming contracts.',
     'Date bounds are inclusive calendar days in the selected timezone (default UTC).',
@@ -59,7 +61,7 @@ export interface ExecutionOptions {
 
 export async function usageRegistry(ids: readonly string[]) {
   if (ids.length === 0)
-    return (await import('huihua')).sessions
+    return (await import('../index.ts')).sessions
   return createSessionRegistry(await Promise.all(Array.from(new Set(ids), async (id) => {
     if (!Object.hasOwn(providers, id))
       return createSessionRegistry().require(id)
@@ -101,7 +103,7 @@ async function workerPartitions(refs: readonly SessionRef[], builder: UsageRepor
     const results = await Promise.allSettled(Array.from({ length: Math.min(count, refs.length) }, async (_, index) => {
       const begin = Math.floor(refs.length * index / count)
       const end = Math.floor(refs.length * (index + 1) / count)
-      const worker = new Worker(new URL('./worker.js', import.meta.url), {
+      const worker = new Worker(new URL('./cli-worker.js', import.meta.url), {
         workerData: { refs: refs.slice(begin, end), options, execution, useCallback },
         stdout: true,
         stderr: true,
@@ -270,7 +272,19 @@ export async function run(argv: readonly string[] = process.argv.slice(2), useCa
   process.stdout.write(`${args.json ? JSON.stringify(report, null, 2) : formatUsageReport(report)}\n`)
 }
 
-if (isMainThread && process.argv[1] !== undefined && [import.meta.url, new URL('./cli.js', import.meta.url).href].includes(pathToFileURL(resolve(process.argv[1])).href)) {
+function invokedEntry(): boolean {
+  const entry = process.argv[1]
+  if (entry === undefined)
+    return false
+  try {
+    return pathToFileURL(realpathSync(resolve(entry))).href === new URL('./cli.js', import.meta.url).href
+  }
+  catch {
+    return false
+  }
+}
+
+if (isMainThread && invokedEntry()) {
   run().catch((error: unknown) => {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
     process.exitCode = 1

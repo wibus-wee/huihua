@@ -11,6 +11,8 @@ Native SQLite compatibility is partial and based on the cited third-party reader
 
 The [pinned Agent Sessions discovery](https://github.com/jazzyalex/agent-sessions/blob/6fa9a73f489d37f655873871e5e6a5cf6975d1ff/AgentSessions/Services/AntigravitySessionDiscovery.swift) and [captured transcript](https://github.com/jazzyalex/agent-sessions/blob/6fa9a73f489d37f655873871e5e6a5cf6975d1ff/Resources/Fixtures/stage0/agents/antigravity/cli_small.jsonl) establish additional third-party CLI/IDE brain evidence.
 Default discovery includes ~/.gemini/antigravity-cli/brain and ~/.gemini/antigravity/brain alongside conversations.
+Default SQLite discovery scans only the conversations root (avoiding unrelated databases under brain scratch trees); default brain traversal prunes directories outside `*/.system_generated/logs` for JSONL and depth-1 conversation directories for Markdown.
+Explicit caller-supplied roots continue to scan all three source families without restricting databases to conversations.
 CLI */.system_generated/logs/transcript.jsonl requires native step_index/type facts during directory discovery; exact JSONL files remain explicit acquisition.
 The existing shared JSONL pipeline maps USER_INPUT, PLANNER_RESPONSE thinking/content/tools, explicit tool outcomes and known controls.
 Native created_at and truncated_fields remain intact; truncation is diagnosed.

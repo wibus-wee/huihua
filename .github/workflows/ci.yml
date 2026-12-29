@@ -18,7 +18,8 @@ jobs:
         include:
           - os: ubuntu-latest
             node: 22.18.0
-          - os: macos-latest
+          # x64 macOS image; arm64 hosted runners can queue without capacity for 15m+.
+          - os: macos-26-intel
             node: '24'
     runs-on: ${{ matrix.os }}
     steps:

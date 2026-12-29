@@ -8,8 +8,8 @@ import process from 'node:process'
 import { it } from 'node:test'
 import { pathToFileURL } from 'node:url'
 
-import { parseUsageArgs } from '../packages/usage/src/options.ts'
-import { createUsageReport, formatUsageReport, UsageReportBuilder } from '../packages/usage/src/report.ts'
+import { parseUsageArgs } from '../src/cli/options.ts'
+import { createUsageReport, formatUsageReport, UsageReportBuilder } from '../src/cli/report.ts'
 import type { SessionFrame, Timestamp } from '../src/index.ts'
 import { sessions } from '../src/index.ts'
 import { acpProvider } from '../src/providers/acp/index.ts'
@@ -36,8 +36,13 @@ void it('usage CLI report is a daily token and model report rather than native o
 void it('usage CLI accepts the leading argument separator forwarded by pinned pnpm start', () => {
   const argv = ['--', '--workers', '4', '--help']
   assert.equal(parseUsageArgs(argv).workers, 4)
-  const output = execFileSync(process.execPath, ['packages/usage/dist/cli.js', ...argv], { encoding: 'utf8' })
+  assert.equal(parseUsageArgs(['usage', '--json']).json, true)
+  assert.equal(parseUsageArgs(['usage', '--', '--workers', '2']).workers, 2)
+  const output = execFileSync(process.execPath, ['dist/cli.js', ...argv], { encoding: 'utf8' })
   assert.ok(output.includes('--workers 1|2|4'))
+  assert.ok(output.includes('huihua usage'))
+  const subcommand = execFileSync(process.execPath, ['dist/cli.js', 'usage', '--help'], { encoding: 'utf8' })
+  assert.equal(subcommand, output)
 })
 
 function key(ref: { provider: string, source: unknown }): string {
@@ -114,7 +119,7 @@ void it('usage CLI rejects incomplete discovery instead of printing totals for o
   assert.equal(discovery.failures.length, 1)
   const env = { ...process.env, HOME: root, CLAUDE_CONFIG_DIR: join(root, '.claude'), XDG_CONFIG_HOME: join(root, '.config'), XDG_DATA_HOME: join(root, '.local/share'), CLAUDE_CONFIG_DIRS: '' }
   for (const workers of ['1', '4']) {
-    const result = spawnSync(process.execPath, ['packages/usage/dist/cli.js', '--provider', 'claude', '--provider', 'opencode', '--json', '--workers', workers], { env, encoding: 'utf8' })
+    const result = spawnSync(process.execPath, ['dist/cli.js', '--provider', 'claude', '--provider', 'opencode', '--json', '--workers', workers], { env, encoding: 'utf8' })
     assert.equal(result.status, 1)
     assert.equal(result.stdout, '')
     assert.match(result.stderr, /incomplete usage discovery.*opencode.*opencode\.db/i)
@@ -146,10 +151,10 @@ void it('all usage tuning paths retain timezone/undated/duplicate/late-parent fa
   await writeFile(join(store, 'opencode.db'), await readFile(resolve('fixtures/opencode/simple.db')))
   const env = { ...process.env, HOME: root, CLAUDE_CONFIG_DIR: join(root, '.claude'), XDG_CONFIG_HOME: join(root, '.config'), XDG_DATA_HOME: join(root, 'data') }
   const argv = ['--provider', 'claude', '--provider', 'opencode', '--since', '2026-01-02', '--until', '2026-01-02', '--timezone', 'Asia/Shanghai', '--json']
-  const expected = execFileSync(process.execPath, ['packages/usage/dist/cli.js', ...argv], { env, encoding: 'utf8' })
+  const expected = execFileSync(process.execPath, ['dist/cli.js', ...argv], { env, encoding: 'utf8' })
   for (const count of ['2', '4'])
-    assert.equal(execFileSync(process.execPath, ['packages/usage/dist/cli.js', ...argv, '--workers', count], { env, encoding: 'utf8' }), expected)
-  const cli = pathToFileURL(resolve('packages/usage/dist/cli.js')).href
+    assert.equal(execFileSync(process.execPath, ['dist/cli.js', ...argv, '--workers', count], { env, encoding: 'utf8' }), expected)
+  const cli = pathToFileURL(resolve('dist/cli.js')).href
   const options = [
     { facts: false, batchDecode: false, pushdown: false, concurrency: 1 },
     { facts: true, pushdown: false },
@@ -184,7 +189,7 @@ void it('concurrent usage aborts and closes every started source before reportin
     import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer';
     import {readdir,readlink} from 'node:fs/promises';
-    import {run} from ${JSON.stringify(pathToFileURL(resolve('packages/usage/dist/cli.js')).href)};
+    import {run} from ${JSON.stringify(pathToFileURL(resolve('dist/cli.js')).href)};
     await assert.rejects(run(process.argv.slice(2),true,{facts:true,pushdown:true,batchDecode:true,concurrency:4,maxRecordBytes:512}),/exceeds 512 bytes/);
     if(process.platform==='linux'){
       const paths=await Promise.all((await readdir('/proc/self/fd')).map(fd=>readlink('/proc/self/fd/'+fd).catch(()=>'')));
@@ -198,7 +203,7 @@ import { Buffer } from 'node:buffer';
   await writeFile(threaded, `
     import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer';
-    import {run} from ${JSON.stringify(pathToFileURL(resolve('packages/usage/dist/cli.js')).href)};
+    import {run} from ${JSON.stringify(pathToFileURL(resolve('dist/cli.js')).href)};
     await assert.rejects(run(process.argv.slice(2),true,{workers:4,maxRecordBytes:512}),/exceeds 512 bytes|sibling failed/);
     process.stdout.write('closed\\n');
   `)
@@ -272,10 +277,10 @@ void it('CPU workers preserve compressed Codex and malformed/unknown/interrupted
   for (const name of ['simple.jsonl.zst', 'usage-records.jsonl', 'subagents.jsonl'])
     await writeFile(join(codex, name), await readFile(resolve(fixtureRoot, 'codex', name)))
   const env = { ...process.env, HOME: root, CLAUDE_CONFIG_DIR: join(root, '.claude'), CODEX_HOME: join(root, '.codex'), XDG_CONFIG_HOME: join(root, '.config') }
-  const cli = pathToFileURL(resolve('packages/usage/dist/cli.js')).href
+  const cli = pathToFileURL(resolve('dist/cli.js')).href
   for (const bounds of [[], ['--since', '2026-01-01', '--until', '2026-01-01']]) {
     const argv = ['--provider', 'claude', '--provider', 'codex', '--timezone', 'America/Los_Angeles', '--json', ...bounds]
-    const expected = execFileSync(process.execPath, ['packages/usage/dist/cli.js', ...argv], { env, encoding: 'utf8' })
+    const expected = execFileSync(process.execPath, ['dist/cli.js', ...argv], { env, encoding: 'utf8' })
     for (const [index, options] of [{ workers: 2 }, { workers: 4, facts: true, pushdown: true }].entries()) {
       const wrapper = join(root, `fixtures-${index}.mjs`)
       await writeFile(wrapper, `import {run} from ${JSON.stringify(cli)};\nawait run(process.argv.slice(2),true,${JSON.stringify(options)});\n`)
@@ -473,7 +478,7 @@ void it('CLI selective reads produce the same complete report as full-stream agg
     timeZone: 'UTC',
   })
   const output = execFileSync(process.execPath, [
-    'packages/usage/dist/cli.js',
+    'dist/cli.js',
     '--provider',
     'claude',
     '--since',
@@ -505,7 +510,7 @@ void it('CLI retains full-stream fallback for a buffered provider without select
     providers: ['opencode'],
     providerIds: sessions.providers().map(provider => provider.id),
   })
-  const output = execFileSync(process.execPath, ['packages/usage/dist/cli.js', '--provider', 'opencode', '--json'], {
+  const output = execFileSync(process.execPath, ['dist/cli.js', '--provider', 'opencode', '--json'], {
     encoding: 'utf8',
     env: { ...process.env, XDG_DATA_HOME: root },
   })
@@ -560,17 +565,17 @@ void it('explicit CLI provider filters load only selected public provider module
     }});
   `)
   const env = { PATH: process.env.PATH, HOME: root, XDG_CONFIG_HOME: join(root, '.config'), XDG_DATA_HOME: join(root, '.local/share') }
-  const output = execFileSync(process.execPath, ['--import', hook, 'packages/usage/dist/cli.js', '--provider', 'claude', '--provider', 'codex', '--provider', 'claude', '--json'], { encoding: 'utf8', env })
+  const output = execFileSync(process.execPath, ['--import', hook, 'dist/cli.js', '--provider', 'claude', '--provider', 'codex', '--provider', 'claude', '--json'], { encoding: 'utf8', env })
   const report = JSON.parse(output) as { sessionsScanned: number, providers: { provider: string }[] }
   assert.equal(report.sessionsScanned, 0)
   assert.deepEqual(report.providers.map(provider => provider.provider), ['claude', 'codex'])
   for (const id of ['not-a-provider', 'constructor', '__proto__']) {
-    assert.throws(() => execFileSync(process.execPath, ['--import', hook, 'packages/usage/dist/cli.js', '--provider', id], { encoding: 'utf8', env, stdio: 'pipe' }), (error: unknown) => {
+    assert.throws(() => execFileSync(process.execPath, ['--import', hook, 'dist/cli.js', '--provider', id], { encoding: 'utf8', env, stdio: 'pipe' }), (error: unknown) => {
       assert.equal(String((error as { stderr: string }).stderr).trim(), `unregistered provider ${id}`)
       return true
     })
   }
-  const complete = JSON.parse(execFileSync(process.execPath, ['packages/usage/dist/cli.js', '--json'], { encoding: 'utf8', env })) as { sessionsScanned: number, providers: { provider: string }[] }
+  const complete = JSON.parse(execFileSync(process.execPath, ['dist/cli.js', '--json'], { encoding: 'utf8', env })) as { sessionsScanned: number, providers: { provider: string }[] }
   assert.equal(complete.sessionsScanned, 0)
   assert.deepEqual(complete.providers.map(provider => provider.provider), sessions.providers().map(provider => provider.id).sort())
 })

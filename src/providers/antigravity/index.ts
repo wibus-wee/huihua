@@ -3,7 +3,7 @@ import { BinaryReader, WireType } from '@bufbuild/protobuf/wire'
 import { Buffer } from '#bytes'
 import { env } from '#env'
 import { homedir } from '#os'
-import { basename, join, resolve } from '#path'
+import { basename, isAbsolute, join, relative, resolve, sep } from '#path'
 
 import { SessionError } from '../../contracts/diagnostic.ts'
 import type { ReadOptions, ScanEvent, ScanOptions } from '../../contracts/provider.ts'
@@ -16,17 +16,48 @@ import type { Row } from '../../shared/sqlite.ts'
 import { binarySafe, SqliteReader } from '../../shared/sqlite.ts'
 import { array, object, optional, parseNative, string, timestamp } from '../../shared/value.ts'
 
-function roots(options: ScanOptions): readonly string[] {
+function conversationRoots(options: ScanOptions): readonly string[] {
   const root = options.homeDir === undefined ? env.AGY_CONVERSATIONS_DIR : undefined
   const home = options.homeDir ?? homedir()
-  return options.roots?.antigravity ?? [root !== undefined && root !== '' ? root : join(home, '.gemini/antigravity-cli/conversations'), join(home, '.gemini/antigravity-cli/brain'), join(home, '.gemini/antigravity/brain')]
+  return options.roots?.antigravity ?? [root !== undefined && root !== '' ? root : join(home, '.gemini/antigravity-cli/conversations')]
+}
+function brainRoots(options: ScanOptions): readonly string[] {
+  const home = options.homeDir ?? homedir()
+  return options.roots?.antigravity ?? [join(home, '.gemini/antigravity-cli/brain'), join(home, '.gemini/antigravity/brain')]
+}
+function roots(options: ScanOptions): readonly string[] {
+  return options.roots?.antigravity ?? [...conversationRoots(options), ...brainRoots(options)]
+}
+function brainSegments(path: string, root: string): readonly string[] | undefined {
+  const rel = relative(root, path)
+  if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`))
+    return undefined
+  const normalized = sep === '/' ? rel : rel.split(sep).join('/')
+  return normalized === '' ? [] : normalized.split('/')
+}
+function descendTranscript(path: string, root: string): boolean {
+  const parts = brainSegments(path, root)
+  if (parts === undefined)
+    return false
+  if (parts.length <= 1)
+    return true
+  if (parts.length === 2)
+    return parts[1] === '.system_generated'
+  if (parts.length === 3)
+    return parts[1] === '.system_generated' && parts[2] === 'logs'
+  return false
+}
+function descendArtifact(path: string, root: string): boolean {
+  const parts = brainSegments(path, root)
+  return parts !== undefined && parts.length <= 1
 }
 const transcriptPath = pathMatcher('*/.system_generated/logs/transcript.jsonl')
 const artifactPath = pathMatcher('*/*.md')
 const jsonl = jsonlProvider({
   id: 'antigravity',
-  roots,
+  roots: brainRoots,
   accepts: (path, candidate) => path.endsWith('.jsonl') && (candidate.explicitFile || candidate.roots.some(root => transcriptPath(path, root))),
+  descend: (path, candidate) => candidate.roots.some(root => descendTranscript(path, root)),
   identify: ({ header, explicitFile }) => explicitFile || header.some(record => 'step_index' in object(record) && typeof object(record).type === 'string') ? {} : false,
   metadata(records) {
     const v = object(records.find(record => timestamp(object(record).created_at) !== undefined))
@@ -213,16 +244,22 @@ export const antigravityProvider = {
   },
   async* scan(options: ScanOptions = {}): AsyncGenerator<ScanEvent> {
     yield* jsonl.scan(options)
-    const selectedRoots = roots(options)
+    const selectedBrainRoots = brainRoots(options)
     const explicit = new Set(options.roots?.antigravity?.map(path => resolve(path)))
-    for await (const path of files(selectedRoots, p => p.endsWith('.md') && (explicit.has(p) || selectedRoots.some(root => artifactPath(p, root))), options, 'antigravity')) {
+    for await (const path of files(
+      selectedBrainRoots,
+      p => p.endsWith('.md') && (explicit.has(p) || selectedBrainRoots.some(root => artifactPath(p, resolve(root)))),
+      options,
+      'antigravity',
+      descendArtifact,
+    )) {
       if (typeof path !== 'string') {
         yield path
         continue
       }
       yield { type: 'ref', ref: { provider: 'antigravity', id: `source:${path}`, source: { path, format: 'antigravity_markdown' }, metadata: { id_origin: 'source_locator', compatibility: 'brain_markdown_artifact' } } }
     }
-    for await (const path of files(roots(options), p => p.endsWith('.db'), options, 'antigravity')) {
+    for await (const path of files(conversationRoots(options), p => p.endsWith('.db'), options, 'antigravity')) {
       if (typeof path !== 'string') {
         yield path
         continue

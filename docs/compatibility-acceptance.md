@@ -79,8 +79,8 @@ Neither status is an unsupported-format counter, and neither is suppressed to ma
 ```sh
 node --test tests/provider-imports.test.ts tests/behavior.test.ts tests/sqlite.test.ts tests/usage.test.ts
 pnpm check
-node packages/usage/dist/cli.js --provider kimi --provider codex --timezone Asia/Singapore --json
-node packages/usage/dist/cli.js --provider opencode --timezone Asia/Singapore --json
+node dist/cli.js usage --provider kimi --provider codex --timezone Asia/Singapore --json
+node dist/cli.js usage --provider opencode --timezone Asia/Singapore --json
 ```
 
 The full package check includes lint, strict types, dependency/layer policy, fixture/golden compatibility, resource/streaming behavior and installed package validation.

@@ -90,7 +90,7 @@ export function selectProviders(paths: readonly string[], labels: readonly strin
       continue
     }
     if (quality.files.includes(path) || quality.prefixes.some(prefix => path.startsWith(prefix)) || quality.suffixes.some(suffix => path.endsWith(suffix))) {
-      scopeLabels.add(path.startsWith('packages/usage/') ? 'scope:usage' : 'scope:docs-or-quality')
+      scopeLabels.add(path.startsWith('src/cli/') || path === 'tools/bench-usage.ts' ? 'scope:usage' : 'scope:docs-or-quality')
       reasons.add(`${path}: regular quality checks only`)
       continue
     }
