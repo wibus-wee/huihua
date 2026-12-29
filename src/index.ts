@@ -29,15 +29,38 @@ export type * from './contracts/session.ts'
 export { SESSION_SCHEMA } from './contracts/session.ts'
 export type * from './contracts/source.ts'
 export type * from './contracts/usage.ts'
-export { usageObservation } from './contracts/usage.ts'
+export { estimateUsageCost, usageObservation } from './contracts/usage.ts'
+export type {
+  SessionMetrics,
+  SessionMetricsAccumulator,
+  SessionMetricsTime,
+  SessionToolMetrics,
+  UsageAvailability,
+  UsageCostSummary,
+  UsageDailySummary,
+  UsageLedgerGroup,
+  UsageLedgerOptions,
+  UsageLedgerPartition,
+  UsageModelBreakdown,
+  UsagePricingResolver,
+  UsageProviderSummary,
+  UsageSessionSummary,
+  UsageSummary,
+  UsageTokenSummary,
+  UsageTokenTotals,
+} from './observe/index.ts'
 export {
   conversationOf,
+  createSessionMetrics,
+  createUsageSummary,
   eventsOf,
   fileChangesOf,
   millisOf,
+  sessionMetricsOf,
   subagentsOf,
   toolCallsOf,
   toolResultsOf,
+  UsageLedger,
   usageOf,
 } from './observe/index.ts'
 export { createSessionRegistry, SessionRegistry } from './registry.ts'

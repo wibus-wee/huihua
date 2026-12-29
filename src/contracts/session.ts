@@ -18,13 +18,14 @@ export interface SessionRef {
   readonly createdAt?: Timestamp
   readonly updatedAt?: Timestamp
   readonly workspace?: WorkspaceRef
+  /** Native parent lineage when discovery's bounded header or companions establish it; open metadata may add it later. */
+  readonly parentSessionId?: string
   readonly source: SessionSource
   readonly metadata: Readonly<Record<string, unknown>>
 }
 export interface Session extends Omit<SessionRef, 'source'> {
   readonly schema: typeof SESSION_SCHEMA
   readonly source: SessionSource
-  readonly parentSessionId?: string
   readonly records: readonly RawRecord[]
   readonly events: readonly SessionEvent[]
   readonly diagnostics: readonly Diagnostic[]

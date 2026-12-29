@@ -3,6 +3,8 @@ import { defineConfig } from 'tsdown'
 export default defineConfig({
   entry: {
     'index': 'src/index.ts',
+    'cli': 'src/cli/index.ts',
+    'cli-worker': 'src/cli/worker.ts',
     'registry': 'src/registry.ts',
     'observe/index': 'src/observe/index.ts',
     'ingest/index': 'src/ingest/index.ts',

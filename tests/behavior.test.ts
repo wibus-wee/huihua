@@ -1215,6 +1215,7 @@ void it('Claude subagent transcripts have independent native identities and reta
   assert.equal((await sessions.read(scan.refs.find(ref => ref.id === parent)!)).parentSessionId, undefined)
   for (const agentId of agents) {
     const ref = scan.refs.find(ref => ref.id === agentId)!
+    assert.equal(ref.parentSessionId, parent)
     const session = await sessions.read(ref)
     assertSessionContract(session)
     assert.equal(session.id, agentId)

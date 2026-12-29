@@ -772,7 +772,7 @@
       "prefixes": [
         "docs/",
         "tests/",
-        "packages/usage/"
+        "src/cli/"
       ],
       "files": [
         "README.md",
@@ -780,6 +780,7 @@
         "LICENSE",
         "AGENTS.md",
         "tools/policy.ts",
+        "tools/bench-usage.ts",
         ".github/workflows/quality.yml"
       ],
       "suffixes": [

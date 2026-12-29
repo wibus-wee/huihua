@@ -460,7 +460,7 @@ await test('provider manifest covers the registry without turning blocked or par
 await test('path scopes and manual labels never shrink required provider coverage', () => {
   const all = activeProviders.map(provider => provider.id)
   assert.deepEqual(selectProviders(['docs/guide.md', 'README.md', 'src/providers/fx/RESEARCH.md']).providers, [])
-  assert.deepEqual(selectProviders(['packages/usage/src/cli.ts']).providers, [])
+  assert.deepEqual(selectProviders(['src/cli/index.ts']).providers, [])
   assert.deepEqual(selectProviders(['tests/provider-imports.test.ts', 'tools/policy.ts']).providers, [])
   assert.deepEqual(selectProviders(['src/providers/pi/index.ts']).providers, ['pi'])
   assert.deepEqual(selectProviders(['fixtures/compatibility/qwen/new.jsonl', 'tools/producer-compat/baselines/claude.json']).providers, ['claude', 'qwen'])

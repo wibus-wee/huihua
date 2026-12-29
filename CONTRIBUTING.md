@@ -2,14 +2,10 @@
 
 Use Node 22.18+ and the pnpm version pinned in package.json.
 From a checkout, pnpm install installs the development toolchain.
-pnpm build uses tsdown to emit the Huihua library's ESM JavaScript and declarations; tsc only checks types.
-The derivative Usage package has its own build command, which builds Huihua first:
+pnpm build uses tsdown to emit the Huihua library's ESM JavaScript, declarations and the built-in usage CLI entries; tsc only checks types.
+The usage CLI ships directly in the `huihua` package (`bin.huihua`), so there is no separate usage package build.
 
-```sh
-pnpm --filter @huihua/usage build
-```
-
-Consumers of the tarball receive JavaScript and generated declarations;
+Consumers of the tarball receive JavaScript and generated declarations plus the CLI;
 there is no install-time compilation, native addon, Rust, WASM or downloaded binary.
 
 ```sh
@@ -100,10 +96,9 @@ explains the read-only SQLite boundary.
 
 pnpm-lock.yaml is the only dependency lockfile.
 The registry is fixed in pnpm-workspace.yaml.
-Its packages workspace contains the derivative
-private Usage CLI (`@huihua/usage`) and web viewer (`@huihua/web`), both of which depend on Huihua through workspace:* and import only public exports.
-Building the Usage package first builds its Huihua dependency; root builds and releases remain scoped to the library.
-The repository check (`pnpm check`) builds and validates `huihua`, `@huihua/usage`, and `@huihua/web` (typecheck and Vite build).
+Its packages workspace contains the private web viewer (`@huihua/web`), which depends on Huihua through workspace:* and imports only public exports.
+The usage CLI is part of the main `huihua` package, not a workspace subpackage.
+The repository check (`pnpm check`) builds and validates `huihua` (including its CLI entry) and `@huihua/web` (typecheck and Vite build).
 You can also validate `@huihua/web` directly with `pnpm --filter @huihua/web run check` and `pnpm --filter @huihua/web run build` after `pnpm run build`.
 docs/architecture.md owns the workspace decision and executable policy checks its boundary.
 All locked sources need registry integrity metadata; git/local sources fail validation.

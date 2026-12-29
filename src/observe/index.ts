@@ -1,7 +1,31 @@
 import type { EventType, SessionEvent, Timestamp } from '../contracts/event.ts'
 import type { Session } from '../contracts/session.ts'
 
-export { usageObservation } from '../contracts/usage.ts'
+export type { UsagePrice, UsagePriceTier } from '../contracts/usage.ts'
+export { estimateUsageCost, usageObservation } from '../contracts/usage.ts'
+export type {
+  SessionMetrics,
+  SessionMetricsAccumulator,
+  SessionMetricsTime,
+  SessionToolMetrics,
+} from './metrics.ts'
+export { createSessionMetrics, sessionMetricsOf } from './metrics.ts'
+export type {
+  UsageAvailability,
+  UsageCostSummary,
+  UsageDailySummary,
+  UsageLedgerGroup,
+  UsageLedgerOptions,
+  UsageLedgerPartition,
+  UsageModelBreakdown,
+  UsagePricingResolver,
+  UsageProviderSummary,
+  UsageSessionSummary,
+  UsageSummary,
+  UsageTokenSummary,
+  UsageTokenTotals,
+} from './usage.ts'
+export { createUsageSummary, UsageLedger } from './usage.ts'
 
 /** Select existing events in source order, retaining duplicates and evidence references. */
 export function eventsOf<K extends EventType>(

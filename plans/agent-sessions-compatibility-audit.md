@@ -110,7 +110,7 @@ Do not repair the Devin database or relax required-column validation to hide the
 
 ### F02–F04: Correct Kimi's existing researched format
 
-Owners: [Kimi provider](../src/providers/kimi/index.ts), [Kimi research](../src/providers/kimi/RESEARCH.md), [Usage builder](../packages/usage/src/report.ts) and [Usage contract](../docs/usage-report.md).
+Owners: [Kimi provider](../src/providers/kimi/index.ts), [Kimi research](../src/providers/kimi/RESEARCH.md), [Usage builder](../src/cli/report.ts) and [Usage contract](../docs/usage-report.md).
 These are three separate failures within the existing source family.
 
 The reference [Kimi parser](https://github.com/jazzyalex/agent-sessions/blob/6fa9a73f489d37f655873871e5e6a5cf6975d1ff/AgentSessions/Services/KimiSessionParser.swift#L189) maps `context.append_loop_event` directly into recorded content/tool events.
@@ -199,7 +199,7 @@ The reference [generic parser](https://github.com/jazzyalex/agent-sessions/blob/
 Nested `source.subagent.thread_spawn.parent_thread_id` is also omitted by Huihua metadata line 49, whereas the reference reads it at `SessionIndexer.swift:2382`.
 Conflicting parent precedence needs an explicit provider decision.
 
-The observed model problem is explained by [Usage's same-record attribution](../packages/usage/src/report.ts) line 198.
+The observed model problem is explained by [Usage's same-record attribution](../src/cli/report.ts) line 198.
 The provider preserves top-level turn_context as a system event, but evidence-free usage supplies only model facts from the usage row itself.
 The reference [Codex telemetry](https://github.com/jazzyalex/agent-sessions/blob/6fa9a73f489d37f655873871e5e6a5cf6975d1ff/AgentSessions/Telemetry/CodexTelemetryAccumulator.swift#L63) maintains a model/effort timeline and computes cumulative epochs, including reset handling and usage-family selection.
 Huihua deliberately sums empirical request records and excludes token_count snapshots.

@@ -95,6 +95,9 @@ stores, and `source` identifies the exact file or selector.
 Selectors keep order, duplicates and the original event objects; they never merge messages or
 resolve relationships. `millisOf(timestamp)` converts a native `Timestamp` to epoch
 milliseconds, leaving absent or unparseable input absent.
+`usageOf(session)` selects native usage events, with an optional typed `observation`.
+`sessionMetricsOf(session)` counts explicit event facts, tool names, explicit assistant models
+and the earliest/latest parseable timestamp span without pairing calls or inferring active time.
 Serialize with `jsonOf(session)` or `JSON.stringify(session)`; `record.text` preserves JSON
 numeric spellings beyond JavaScript's safe integer range.
 
@@ -134,6 +137,8 @@ variables — CODEX_HOME, CLAUDE_CONFIG_DIR(S), XDG_CONFIG_HOME/XDG_DATA_HOME an
 variables in the [coverage contract](docs/architecture.md#provider-coverage-and-format-ownership).
 Missing stores produce no refs and no failures; a discovered ref does not guarantee that a later
 read succeeds.
+When bounded header or companion facts establish native ancestry, `ref.parentSessionId` is
+available at scan time; late ancestry remains a `Session` metadata patch after a read.
 
 ## Reading sessions
 
@@ -153,6 +158,55 @@ and, where the provider certifies enough usage context, `consumeUsage(fn)`/`cons
 support is member presence on the handle.
 Refs need not originate from `scan()`: construct one with `provider`, `id` and `source`
 (`path`, `format`, optional `locator`) and call `open` or `read` directly.
+
+## Usage metrics and estimated costs
+
+`UsageLedger` projects provider-aware token totals, model attribution, confidence labels and
+optional caller-priced costs from public frames or `UsageFact` values without retaining a
+session:
+
+```ts
+import { sessions, UsageLedger } from 'huihua'
+
+const ledger = new UsageLedger(refs, {
+  timeZone: 'UTC',
+  pricing: model => priceTable[model ?? 'unknown'],
+})
+const opened = await sessions.open(refs[0]!)
+for await (const frame of opened.stream())
+  ledger.add(refs[0]!, frame)
+ledger.end(refs[0]!)
+const summary = ledger.finish()
+summary.totals.costs // present only when pricing was supplied: estimated totals per currency
+summary.totals.unpricedUsageEventCount // mapped token events without a usable price
+```
+
+`createUsageSummary(refs, framesByRef, options)` is the collected form for callers that already
+hold frames. `createSessionMetrics()` is the streaming equivalent for event counts; both
+`sessionMetricsOf` and the accumulator are in the root and `huihua/observe` exports.
+`estimateUsageCost(observation, price)` prices one `UsageObservation` directly, including
+cache-read/write subset flags, one-hour cache-write TTLs and whole-request prompt tiers.
+Prices are caller-supplied per-million-token rates in one currency; Huihua never fetches a price
+catalog, converts currencies, or treats an estimate as billing evidence.
+Missing counters or
+rates leave the amount `partial`; cumulative observations return `undefined`.
+The built-in `huihua usage` CLI remains a token report and supplies no prices.
+
+## Usage report CLI
+
+Installing `huihua` includes the usage report executable directly; no separate
+usage package is needed:
+
+```sh
+npx huihua usage --provider claude --since 2026-01-01 --until 2026-01-31 --json
+```
+
+`huihua usage` discovers local stores through the public scan contracts, streams
+sessions without retaining full snapshots, and prints daily/model token totals or the
+`huihua-usage/v2` JSON report.
+They exit nonzero on incomplete discovery, keep partial/unavailable labels and never
+estimate costs unless a caller uses the SDK pricing primitives.
+See the [usage guide](docs/usage-report.md) for options, provider rules and limits.
 
 ## Supplying input directly
 
@@ -352,13 +406,9 @@ networks, writes to or repairs stores, and never opens a database through a SQLi
 creates sidecars and locks.
 It provides no runtime control, search, indexing or UI, and does
 not infer facts that a source does not establish.
+Cost estimates use only caller-supplied prices and are labeled `estimated`; provider-reported
+amounts remain separate observations.
 The portable entry adds mount helpers for handed-over files; it still ships no visual surface.
-
-## Example packages
-
-| Name                                           | Description                                                                                                                                                           |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@huihua/usage`](packages/usage/package.json) | A derivative package that uses Huihua to report daily token usage and model breakdowns from local coding-agent sessions. See the [Usage guide](docs/usage-report.md). |
 
 ## Development
 
