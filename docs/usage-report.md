@@ -145,7 +145,11 @@ No benchmark result files are retained in the repository.
 
 ## Architecture decision and compatibility
 
-**Owner:** `packages/usage/src/report.ts` owns daily arithmetic, confidence labels, model evidence projection and the versioned CLI report; source reading/normalization remain provider-owned. `docs/architecture.md` records the decision and `tools/policy.ts` enforces public-only imports, absence of report source decoding/I/O, daily/model v2 output and the optional selection capability.
+**Owner:** `src/observe/usage.ts` owns the public usage ledger, provider-aware daily/model/session arithmetic, confidence labels and model evidence projection; `packages/usage/src/report.ts` wraps it with CLI filters, `huihua-usage/v2` schema, semantics labels and formatting.
+Source reading/normalization remain provider-owned. `docs/architecture.md` records the decision and `tools/policy.ts` enforces public-only imports, absence of report source decoding/I/O, daily/model v2 output, public ledger reuse and the optional selection capability.
+
+The SDK also exports `estimateUsageCost(observation, price)` and optional ledger pricing for caller-supplied per-million-token rates and tiers.
+It never fetches a catalog or network price; the CLI supplies no pricing and keeps its no-cost-estimate v2 output, while SDK consumers can add explicit estimated `costs` and `unpricedUsageEventCount` fields.
 
 **Alternatives:** retaining observation-only output does not meet the requested daily report.
 Global ccusage deduplication would assert unsupported provider semantics.

@@ -6,18 +6,18 @@ native evidence.
 It does not execute agents, connect to networks, mutate stores or provide runtime
 control, search, indexing, memory, analytics or UI.
 
-| Layer / owner       | Contract                                                                                |
-| ------------------- | --------------------------------------------------------------------------------------- |
-| src/contracts       | Public types, validation and thin provider SPI; depends only on contracts               |
-| src/registry.ts     | Consumer-extensible composition, scan orchestration and dispatch; no builtin identities |
-| src/index.ts        | The sole builtin composition root; exports sessions and its AgentSession alias          |
-| src/providers/*     | Discovery policy and native-to-canonical mapping; no inter-provider imports             |
-| src/shared          | Provider-independent discovery failures, paths and bounded ingestion primitives         |
-| src/observe         | Disposable projections using public contracts only                                      |
-| src/ingest          | Provider-authoring kit re-exporting the bounded shared primitives and store factories   |
-| src/shared/platform | The only platform boundary: #fs, #path, #bytes, #os, #env and #crypto arms              |
-| src/browser         | Portable entry: mounts handed-over Blobs and exposes gesture adapters; owns no parser   |
-| src/testing         | Runner-independent evidence and ordering assertions                                     |
+| Layer / owner       | Contract                                                                                 |
+| ------------------- | ---------------------------------------------------------------------------------------- |
+| src/contracts       | Public types, validation and thin provider SPI; depends only on contracts                |
+| src/registry.ts     | Consumer-extensible composition, scan orchestration and dispatch; no builtin identities  |
+| src/index.ts        | The sole builtin composition root; exports sessions and its AgentSession alias           |
+| src/providers/*     | Discovery policy and native-to-canonical mapping; no inter-provider imports              |
+| src/shared          | Provider-independent discovery failures, paths and bounded ingestion primitives          |
+| src/observe         | Disposable projections over public contracts and sibling projections; no provider import |
+| src/ingest          | Provider-authoring kit re-exporting the bounded shared primitives and store factories    |
+| src/shared/platform | The only platform boundary: #fs, #path, #bytes, #os, #env and #crypto arms               |
+| src/browser         | Portable entry: mounts handed-over Blobs and exposes gesture adapters; owns no parser    |
+| src/testing         | Runner-independent evidence and ordering assertions                                      |
 
 ## Evidence and schema
 
@@ -31,6 +31,7 @@ events and diagnostics.
 Raw SQL rows, JSON fields and original text remain reachable.
 
 Optional properties are absent when the source does not establish a fact.
+SessionRef exposes optional parentSessionId when discovery's bounded header or companion facts establish native lineage; late ancestry discovered during a full read remains a Session metadata patch, not a scan guarantee.
 Timestamps retain a
 discriminator for native RFC3339 strings versus millisecond epochs, without guessing units.
 Grok's documented epoch seconds are converted to milliseconds; raw records retain their original seconds.
@@ -404,13 +405,17 @@ Only Claude and Codex advertise it; other providers must establish all required 
 Alternatives were dropping records without moving their required facts to the provider (loses model and duplicate diagnostics), changing default canonical events (breaks static goldens), or adding a private CLI parser (duplicates format ownership).
 The public methods and agent-session/v1 schema remain compatible.
 
-### Typed usage observations
+### Typed usage observations and caller-supplied costs
 
-`src/contracts/usage.ts` owns the optional `UsageObservation` carried by Usage events and facts: normalized token buckets, explicit cache-subset/cumulative/scope semantics, an optional cost with its source, and the untouched native payload.
+`src/contracts/usage.ts` owns the optional `UsageObservation` carried by Usage events and facts: normalized token buckets (including the one-hour cache-write subset), explicit cache-subset/cumulative/scope semantics, an optional cost with its source, and the untouched native payload.
 The native `data.usage` remains the source of truth; the observation never invents a counter, and invalid values are omitted rather than coerced.
 Providers may attach it additively, so existing `agent-session/v1` serialization and static goldens are unchanged; `usageOf` in the observe entry returns the Usage events with the typed optional field.
-`@huihua/usage` consumes the primitive for the shared Pi/OpenClaw shape while keeping its provider-specific arithmetic.
-Alternatives were per-provider private interfaces (no shared consumer type) or replacing the native payload (loses evidence).
+`estimateUsageCost(observation, price)` is a pure public primitive in the same contract.
+Prices are caller-supplied per-million-token rates in one currency; no built-in catalog, network lookup, currency conversion or billing claim is added.
+It supports additive and subset cache counts, cache-write one-hour TTL rates, whole-request prompt tiers, and explicit partial results when counters or rates are missing.
+Cumulative observations cannot price one call and return undefined; invalid caller prices or token counters throw TypeError.
+Reasoning tokens are not billed separately because vendors include them in output.
+Alternatives were per-provider private interfaces (no shared consumer type), shipping a price catalog (violates local evidence scope) or replacing the native payload (loses evidence).
 Codex Usage metadata gains additive provenance when attribution needs a recorded turn context, consistently across delivery modes; default events with only same-record facts retain their original metadata, while evidence-free delivery includes those facts explicitly; native records, sequences and accounting scopes remain preserved.
 Static v1 semantic baselines remain immutable.
 The report schema and token rules remain unchanged, and no dependency is added.
@@ -419,6 +424,21 @@ Maintained selective JSON codecs must be measured before adoption; smaller objec
 Provider fixture/report equivalence, callback lifecycle tests, installed declarations and executable policy checks enforce the capability and ownership boundary.
 The private CLI runner's optional delivery boolean belongs to Usage validation, not a user flag or public Huihua API.
 The harness generates a small ESM entry calling the same `run` with callback disabled to isolate actual CLI delivery using the same built package; it records the wrapper and its small additional module-loading cost.
+
+### Public usage ledger and session metrics
+
+`src/observe/usage.ts` owns the provider-aware usage ledger over public frames and facts: `UsageLedger`, its compact partition transport and `createUsageSummary`.
+This moves daily/model/session token arithmetic and evidence-backed model attribution from the private Usage CLI into the SDK without adding a parser, dependency, native format mapping or schema change.
+The ledger retains only compact accumulators and diagnostics; `add`, `addFact`, `acceptTimestamp`, `end`, `partition`, `importPartition` and `finish` preserve the existing repeated-identity, fork, branch, timestamp and overflow semantics.
+`UsageLedgerOptions.pricing` is an optional caller-supplied resolver evaluated once per provider and model.
+Priced events add optional `costs` (estimated currency totals) and `unpricedUsageEventCount` fields to summaries only when that resolver is configured; the CLI supplies none, so `huihua-usage/v2` output is unchanged.
+The CLI wrapper in `packages/usage/src/report.ts` owns report filters, schema, semantics labels, formatting, options and worker orchestration.
+Provider-specific storage and mapping remain owned by `src/providers/<id>`; the SDK ledger contains consumer arithmetic over public facts, with no second parser, source I/O or provider discovery.
+The alternative of leaving arithmetic private would force every SDK consumer to duplicate provider rules; the alternative of provider-owned canonical billing fields would change serialized session semantics and goldens.
+`src/observe/metrics.ts` owns `createSessionMetrics()` and `sessionMetricsOf(session)` for explicit event counts, tool-name breakdowns, explicit assistant model strings and the earliest/latest parseable timestamp span.
+The accumulator returns fresh snapshots and counts future/unknown event types instead of predicting them.
+It never pairs call/result IDs, merges blocks, infers active time or reads native payloads; those remain caller or provider responsibilities.
+The [Magpie research note](magpie-research.md) records the session-acquisition, scanning and spend-metric comparison that motivated these primitives and the parts deliberately left to callers.
 
 ### Compiled Usage executable
 
@@ -484,9 +504,9 @@ Evidence-free selections omit type/text/bytes and record-frame construction; def
 The explicitly requested CPU-parallel experiment belongs only to the standalone Usage consumer, not Huihua's provider runtime or observe.
 Node worker_threads runs the same emitted TypeScript consumer and public provider contracts in bounded two/four worker partitions; there is no sidecar, native core, network ingestion or provider-owned scheduler.
 Each reference is read sequentially to EOF inside one worker; workers return private compact accumulator partitions rather than records/events or source bytes.
-The existing UsageReportBuilder owns exporting/importing these partitions, including sticky overflow state, partial flags, diagnostics, token groups and identity-to-session associations.
-All totals and report serialization still use its original arithmetic; parent merges partitions in original reference order and restores cross-partition duplicate diagnostics without deleting observations.
-The private usage-partition/v1 structured-clone transport is not a public report/storage format and never invents provider facts.
+The public UsageLedger owns exporting/importing these partitions, including sticky overflow state, partial flags, diagnostics, token groups, cost accumulators and identity-to-session associations.
+All totals and report serialization use its arithmetic; parent merges partitions in original reference order and restores cross-partition duplicate diagnostics without deleting observations.
+The usage-partition/v2 structured-clone transport used by CLI workers is not a report or storage format and never invents provider facts.
 Workers use public selected provider modules; parser implementations remain external in emitted artifacts.
 Errors cancel siblings, await worker exits, and print no partial report; buffered providers stay on the serial consumer path.
 Alternatives were Promise-only concurrency (does not parallelize CPU), transferring every usage event (clone/queue overhead), merging finalized numeric reports (loses overflow and cross-source identity evidence), or adding native/foreign execution (outside constraints).
@@ -804,6 +824,7 @@ millisOf(timestamp) converts a native Timestamp to Unix epoch milliseconds; abse
 Selection does not merge split message blocks, strip wrappers, deduplicate mirrored records, match calls to results or construct agent trees.
 Relationship extraction belongs to the provider that understands the native format; future relationship queries must use public facts with evidence and preserve missing or ambiguous targets.
 No relationship store or query framework is part of this API.
+`sessionMetricsOf` and `createSessionMetrics` count explicit events, tool names, explicit assistant model strings and earliest/latest parseable timestamps without pairing calls or inferring active time; `UsageLedger` and `createUsageSummary` project provider-backed usage and optional caller-priced costs as described above.
 ACP and Grok emit file_change only for explicit ACP diffs.
 Checkpoints in other formats remain evidence rather than inferred historical diffs.
 
@@ -829,7 +850,7 @@ The optional baseline layout preserves the consumer package.json, adjacent CLI/r
 
 ### Daily totals and model attribution decision
 
-`packages/usage/src/report.ts` owns the daily/model/session report projection, its provider-specific arithmetic, confidence labels and `huihua-usage/v2` output.
+`src/observe/usage.ts` owns the public daily/model/session projection, its provider-specific token arithmetic and confidence labels; `packages/usage/src/report.ts` wraps it with `huihua-usage/v2` schema, filters, semantics, labels and formatting.
 The CLI consumes public evidence-free usage context when supported, otherwise native record and usage frames; the fallback keeps only the current record of the active session for same-record model attribution.
 It never reads source bytes independently or decodes a second copy of a provider format.
 The private builder's `end(ref)` releases record/model/branch scratch state after each completed source while keeping compact totals and identity diagnostics; a buffered JSON snapshot must not remain retained across completed sources.
@@ -865,17 +886,17 @@ It destructures the public `sessions.scan()` result and rejects any discovery fa
 The alternative is a new report-level scan-failure schema with explicit incomplete coverage, which is deferred; existing successful report serialization is unchanged.
 The CLI owns this strict failure policy, and executable checks plus a mixed readable/corrupt-store subprocess regression enforce it.
 It discovers through `sessions.scan()` and prefers optional `sessions.open(ref).consumeUsage()`, then consume/select/full-stream fallbacks, aggregating daily/model token totals and diagnostics without retaining event arrays or collecting a complete Session.
-Provider-specific storage and mapping remain owned by `src/providers/<id>`; no second parser, projection API or provider identity logic is added to `src/shared` or `src/observe`.
+Provider-specific storage and mapping remain owned by `src/providers/<id>`; the public observe usage ledger owns consumer arithmetic over public facts with no second parser, source I/O or provider discovery.
 
-The CLI owns report filters, provider-specific token arithmetic, model attribution and rendering.
+The CLI owns report filters, schema, semantics labels, rendering, worker policy and failure policy; the public ledger owns provider-specific token arithmetic, model attribution and optional caller-priced estimates.
 Native usage semantics remain provider-owned and evidence-backed in each `RESEARCH.md` and fixture.
-It sums supported native counters into daily/model/session token totals with explicit confidence and unknown buckets; it does not turn unsupported cumulative scopes into per-request work or costs into actual spend.
+The ledger sums supported native counters into daily/model/session token totals with explicit confidence and unknown buckets; it does not turn unsupported cumulative scopes into per-request work or costs into actual spend claims.
 Repeated IDs, cumulative snapshots, replay and branches remain.
 Undated usage does not inherit session timestamps.
 The matrix and per-provider handling are specified in <usage-report.md>.
 
-The report layer does not change provider SPI, `agent-session/v1`, native formats, runtime dependencies or serialized sessions; the additive registry export and selection keys are specified above.
-Owner is `packages/usage` for CLI policy and report labels; alternatives were adding billing semantics to the shared schema or duplicating parsers, both of which would weaken evidence ownership and compatibility. `tools/policy.ts` verifies the workspace member, private package dependency, and public-package-only Huihua integration.
+The report layer does not change provider SPI, `agent-session/v1`, native formats, runtime dependencies or serialized sessions; the additive registry export, selection keys and public ledger are specified above.
+Owner is `src/observe/usage.ts` for public usage arithmetic and `packages/usage` for CLI policy and report labels; alternatives were leaving the arithmetic private or adding billing semantics to the shared schema, both of which would weaken evidence ownership or duplicate provider rules. `tools/policy.ts` verifies the workspace member, private package dependency, public-package-only Huihua integration and public ledger reuse.
 The standalone package adds a workspace link to Huihua only, so consumers continue to use the existing pinned pnpm graph.
 `pnpm build` builds only Huihua; the derivative Usage package's build first builds Huihua and then its CLI.
 `pnpm check` builds the Usage package before type-aware lint and strict typechecking so its public imports resolve against emitted declarations from a clean checkout or after a core API change, then runs the CLI's `--help` smoke check against the built public package.

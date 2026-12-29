@@ -89,7 +89,11 @@ export async function packageCheck(): Promise<void> {
       assert.equal(sessions,AgentSession);
       assert.equal(registry.SessionRegistry,huihua.SessionRegistry);assert.equal(registry.createSessionRegistry,huihua.createSessionRegistry);
       assert.deepEqual(registry.createSessionRegistry().providers(),[]);
-      for(const name of ['eventsOf','conversationOf','toolCallsOf','toolResultsOf','fileChangesOf','subagentsOf','millisOf']){assert.equal(typeof observe[name],'function');assert.equal(huihua[name],observe[name]);}
+      for(const name of ['eventsOf','conversationOf','toolCallsOf','toolResultsOf','fileChangesOf','subagentsOf','millisOf','usageOf','usageObservation','estimateUsageCost','sessionMetricsOf','createSessionMetrics','createUsageSummary']){assert.equal(typeof observe[name],'function',name);assert.equal(huihua[name],observe[name]);}
+      assert.equal(huihua.UsageLedger,observe.UsageLedger);
+      const metrics=observe.sessionMetricsOf({events:[]});assert.equal(metrics.events,0);
+      const priced=observe.estimateUsageCost(observe.usageObservation({native:{},tokens:{input:1,output:0}}),{currency:'USD',inputPerMillion:1,outputPerMillion:2});assert.equal(priced.amount,0.000001);
+      assert.equal(observe.createUsageSummary([],new Map()).sessionsScanned,0);
       for(const name of ['Ingestion','jsonlProvider','jsonStoreProvider','sqliteStoreProvider','openFrom','scanSource','jsonLinesFrom','scanFailure','positiveLimit','messageEvents','chatMessageEvents','contentBlocks','files','pathMatcher']){assert.equal(typeof ingest[name],'function',name);}
       assert.equal(Object.hasOwn(observe,'filesOf'),false);
       assert.equal(huihua.SESSION_SCHEMA,'agent-session/v1');
@@ -167,12 +171,12 @@ export async function packageCheck(): Promise<void> {
     await writeFile(
       join(root, 'consumer.ts'),
       `
-      import {sessions,defineProvider,type Provider,type SessionEvent,type SessionFrame,type SessionProvider,type ScanEvent,type ScanFailure,type ScanResult,type ErrorCode,type FrameSelection,type FrameConsumer,type UsageFactConsumer,type UsageFactItem} from 'huihua';
+      import {sessions,defineProvider,createSessionMetrics,createUsageSummary,estimateUsageCost,sessionMetricsOf,usageObservation,UsageLedger,type Provider,type SessionEvent,type SessionFrame,type SessionProvider,type ScanEvent,type ScanFailure,type ScanResult,type ErrorCode,type FrameSelection,type FrameConsumer,type UsageFactConsumer,type UsageFactItem,type SessionMetrics,type SessionMetricsAccumulator,type UsageCostSummary,type UsageLedgerOptions,type UsagePrice,type UsagePricingResolver,type UsageSummary} from 'huihua';
       import {createSessionRegistry,SessionRegistry} from 'huihua/registry';
       import {jsonlProvider,type Ingestion,type JsonlAdapter,type JsonlCandidate,type SessionDecoder,type DecoderInput,type DecoderContribution,type DecoderReplay} from 'huihua/ingest';
       import {createPiProvider,type PiProviderOptions} from 'huihua/providers/pi';
       import {codexProvider} from 'huihua/providers/codex';
-      import {conversationOf,eventsOf,fileChangesOf,subagentsOf,toolCallsOf,toolResultsOf} from 'huihua/observe';
+      import {conversationOf,eventsOf,fileChangesOf,subagentsOf,toolCallsOf,toolResultsOf,UsageLedger as ObserveUsageLedger,type UsageSummary as ObserveUsageSummary} from 'huihua/observe';
       const provider=defineProvider(codexProvider);
       const custom:SessionRegistry=createSessionRegistry([provider]);void custom;
       const builtinProviders:readonly Extract<Provider,'copilot'|'hermes'|'openclaw'|'qwen'|'devin'|'fx'|'cline'|'deepseek'|'droid'>[]=['copilot','hermes','openclaw','qwen','devin','fx','cline','deepseek','droid'];
@@ -204,6 +208,20 @@ export async function packageCheck(): Promise<void> {
         const mode:'incremental'|'buffered'=opened.readMode;
         const names:readonly string[]=calls.map(event=>event.data.toolName);
         conversationOf(snapshot);fileChangesOf(snapshot);subagentsOf(snapshot);
+        const metrics:SessionMetrics=sessionMetricsOf(snapshot);
+        const metricsBuilder:SessionMetricsAccumulator=createSessionMetrics();
+        for(const event of snapshot.events)metricsBuilder.add(event);
+        const price:UsagePrice={currency:'USD',inputPerMillion:1,outputPerMillion:2,tiers:[{above:1000,inputPerMillion:2,outputPerMillion:4}]};
+        const pricing:UsagePricingResolver=(model,provider)=>model===null?undefined:price;
+        const ledgerOptions:UsageLedgerOptions={pricing};
+        const ledger:UsageLedger=new UsageLedger([refs[0]],ledgerOptions);
+        const observeLedger:ObserveUsageLedger=new ObserveUsageLedger([refs[0]],ledgerOptions);
+        const usageSummary:UsageSummary=createUsageSummary([refs[0]],new Map(),ledgerOptions);
+        const observeSummary:ObserveUsageSummary=usageSummary;
+        const estimated:UsageCostSummary|undefined=usageSummary.totals.costs?.[0];
+        const single=estimateUsageCost(usageObservation({native:{},tokens:{input:4,output:1}}),price);
+        const parentLineage:string|undefined=refs[0].parentSessionId;
+        void metrics;void metricsBuilder;void ledger;void observeLedger;void observeSummary;void estimated;void single;void parentLineage;
         void schema;void results;void selected;void mode;void names;
       }
       const acquired=await sessions.parse('codex',{jsonl:new Uint8Array()});
