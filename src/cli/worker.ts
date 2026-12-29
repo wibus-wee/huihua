@@ -1,9 +1,8 @@
 import { parentPort, workerData } from 'node:worker_threads'
 
-import type { SessionRef } from 'huihua'
-
-import type { ExecutionOptions } from './cli.ts'
-import { consumeRef, usageRegistry } from './cli.ts'
+import type { SessionRef } from '../contracts/session.ts'
+import type { ExecutionOptions } from './index.ts'
+import { consumeRef, usageRegistry } from './index.ts'
 import type { ReportOptions } from './report.ts'
 import { UsageReportBuilder } from './report.ts'
 

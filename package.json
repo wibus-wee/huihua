@@ -155,6 +155,10 @@
       "import": "./dist/providers/hermes/index.js"
     }
   },
+  "bin": {
+    "huihua": "./dist/cli.js",
+    "huihua-usage": "./dist/cli.js"
+  },
   "files": [
     "LICENSE",
     "README.md",
@@ -166,7 +170,9 @@
   "scripts": {
     "bench:stream": "node --expose-gc tools/bench-stream.ts",
     "check": "node tools/check.ts",
+    "check:cli": "node dist/cli.js usage --help",
     "bench": "node tools/bench-jsonl.ts",
+    "bench:usage": "node --experimental-strip-types tools/bench-usage.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json",
     "test": "node --test tests/*.test.ts",
     "build": "tsdown && tsdown --config tsdown.browser.config.ts",

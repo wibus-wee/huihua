@@ -7,11 +7,11 @@ import { portable } from './portable.ts'
 function run(command: string, args: string[]): void {
   execFileSync(command, args, { stdio: 'inherit' })
 }
-// Type-aware lint and typechecking of the workspace CLI use emitted public declarations.
-run('pnpm', ['--filter', '@huihua/usage', 'run', 'build'])
+// Build emits the library, declarations and installed usage CLI before consumer checks.
+run('pnpm', ['run', 'build'])
 run('pnpm', ['run', 'lint'])
 run('pnpm', ['run', 'typecheck'])
-run('pnpm', ['--filter', '@huihua/usage', 'run', 'check'])
+run('pnpm', ['run', 'check:cli'])
 // @huihua/web's build script runs both Vite production bundling and tsc --noEmit.
 run('pnpm', ['--filter', '@huihua/web', 'run', 'build'])
 run('pnpm', ['run', 'knip'])

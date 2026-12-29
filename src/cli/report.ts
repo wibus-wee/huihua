@@ -1,11 +1,11 @@
-import type { SessionFrame, SessionRef } from 'huihua'
+import type { SessionFrame, SessionRef } from '../contracts/session.ts'
 import type {
   UsageLedgerOptions,
   UsageLedgerPartition,
   UsageSummary,
   UsageTokenSummary,
-} from 'huihua/observe'
-import { UsageLedger } from 'huihua/observe'
+} from '../observe/index.ts'
+import { UsageLedger } from '../observe/index.ts'
 
 export interface ReportOptions extends UsageLedgerOptions {}
 

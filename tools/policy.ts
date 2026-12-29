@@ -144,40 +144,40 @@ export async function policy(): Promise<void> {
   assert.deepEqual(webPackage.dependencies, { huihua: 'workspace:*' }, 'web viewer must consume only Huihua public package API')
   assert.equal(webPackage.scripts.build, 'vite build && tsc --noEmit')
   assert.equal(webPackage.scripts.check, 'tsc --noEmit')
-  const usagePackage = JSON.parse(await readFile('packages/usage/package.json', 'utf8')) as {
-    name: string
-    dependencies: Record<string, string>
+  const workspaceDirs = (await readdir('packages', { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name).sort()
+  assert.deepEqual(workspaceDirs, ['web'], 'the usage CLI ships inside huihua, not as a workspace subpackage')
+  const huihuaPackage = JSON.parse(await readFile('package.json', 'utf8')) as {
+    bin?: Record<string, string>
     scripts: Record<string, string>
-    bin: Record<string, string>
   }
-  assert.equal(usagePackage.name, '@huihua/usage')
-  assert.deepEqual(usagePackage.dependencies, { huihua: 'workspace:*' }, 'usage CLI must consume only Huihua public package API')
-  assert.deepEqual(usagePackage.bin, { 'huihua-usage': './dist/cli.js' })
-  assert.equal(usagePackage.scripts.build, 'pnpm --filter huihua build && tsdown')
-  assert.equal(usagePackage.scripts.start, 'node dist/cli.js')
-  assert.equal(usagePackage.scripts.check, 'node dist/cli.js --help')
-  const usageBuildSource = await readFile('packages/usage/tsdown.config.ts', 'utf8')
-  assert.match(usageBuildSource, /onlyImport: \['huihua', \/\^huihua\\\//, 'the CLI must externalize Huihua public contracts and providers')
-  const builtCli = (await Promise.all((await readdir('packages/usage/dist')).filter(path => path.endsWith('.js')).map(async path => readFile(`packages/usage/dist/${path}`, 'utf8')))).join('\n')
-  assert.match(builtCli, /from "huihua\/registry"/)
-  assert.doesNotMatch(builtCli, /class Ingestion|function jsonLinesFrom|function jsonlProvider/, 'provider readers must not be bundled into the consumer')
-  assert.equal(usagePackage.scripts.bench, 'node --experimental-strip-types tools/bench.ts')
-  const usageBenchmarkSource = await readFile('packages/usage/tools/bench.ts', 'utf8')
+  assert.deepEqual(huihuaPackage.bin, {
+    'huihua': './dist/cli.js',
+    'huihua-usage': './dist/cli.js',
+  }, 'installing huihua must expose the usage report CLI directly')
+  assert.equal(huihuaPackage.scripts['check:cli'], 'node dist/cli.js usage --help')
+  assert.equal(huihuaPackage.scripts['bench:usage'], 'node --experimental-strip-types tools/bench-usage.ts')
+  const usageBuildSource = await readFile('tsdown.config.ts', 'utf8')
+  assert.match(usageBuildSource, /'cli': 'src\/cli\/index\.ts'/, 'the main package build must emit the usage CLI entry')
+  assert.match(usageBuildSource, /'cli-worker': 'src\/cli\/worker\.ts'/, 'the main package build must emit the CLI worker entry')
+  const builtCli = await readFile('dist/cli.js', 'utf8')
+  assert.match(builtCli, /^#!\/usr\/bin\/env node/, 'the installed CLI entry must retain its shebang')
+  const usageBenchmarkSource = await readFile('tools/bench-usage.ts', 'utf8')
   assert.match(usageBenchmarkSource, /from 'huihua'/)
   assert.doesNotMatch(usageBenchmarkSource, /from ['"].*src\/(?:providers|shared|registry)/, 'bench workers must read sessions through public contracts')
-  const usageCliSource = await readFile('packages/usage/src/cli.ts', 'utf8')
-  const usageReportSource = await readFile('packages/usage/src/report.ts', 'utf8')
+  const usageCliSource = await readFile('src/cli/index.ts', 'utf8')
+  const usageReportSource = await readFile('src/cli/report.ts', 'utf8')
   const usageLedgerSource = await readFile('src/observe/usage.ts', 'utf8')
   const sessionMetricsSource = await readFile('src/observe/metrics.ts', 'utf8')
-  assert.match(usageCliSource, /from 'huihua'/)
-  assert.match(usageCliSource, /from 'huihua\/registry'/, 'selected-provider startup must use the public independent registry')
+  assert.match(usageCliSource, /from '\.\.\/registry\.ts'/, 'selected-provider startup must use the independent registry')
+  assert.doesNotMatch(usageCliSource, /^import[^;]*from '\.\.\/index\.ts'/m, 'the CLI must not eagerly import the root composition')
+  assert.match(usageCliSource, /await import\('\.\.\/index\.ts'\)/, 'unfiltered discovery uses the full builtin composition lazily')
   const packageExports = (JSON.parse(await readFile('package.json', 'utf8')) as { exports: Record<string, unknown> }).exports
   assert.deepEqual(packageExports['./registry'], { types: './dist/registry.d.ts', import: './dist/registry.js' })
   assert.deepEqual(packageExports['./browser'], { types: './dist/browser/index.d.ts', import: './dist/browser/index.js' }, 'the portable entry must ship its own declarations and bundle')
   assert.match(await readFile('tsdown.config.ts', 'utf8'), /'registry': 'src\/registry\.ts'/, 'the independent entry must build the existing registry, not a parallel implementation')
-  const providerPaths = Object.keys(packageExports).filter(path => path.startsWith('./providers/')).map(path => `huihua/${path.slice(2)}`).sort()
-  const cliProviderPaths = Array.from(usageCliSource.matchAll(/import\('(huihua\/providers\/[^']+)'\)/g), match => match[1]!).sort()
-  assert.deepEqual(cliProviderPaths, providerPaths, 'CLI loader inventory must match public provider exports')
+  const providerNames = Object.keys(packageExports).filter(path => path.startsWith('./providers/')).map(path => path.slice('./providers/'.length)).sort()
+  const cliProviderNames = Array.from(usageCliSource.matchAll(/import\('\.\.\/providers\/([^'/]+)\/index\.ts'\)/g), match => match[1]!).sort()
+  assert.deepEqual(cliProviderNames, providerNames, 'CLI loader inventory must match public provider exports')
   assert.match(usageCliSource, /builder\.end\(ref\)/, 'completed sources must release native records before reading the next session')
   assert.match(usageCliSource, /metadataKeys: \['parentSessionId'\]/, 'usage selection must retain late parent lineage')
   assert.match(usageCliSource, /await open\.consume\(selection, frame => builder\.add\(ref, frame\)\)/, 'callback consumption must use the public frame consumer')
@@ -189,24 +189,22 @@ export async function policy(): Promise<void> {
   assert.match(usageCliSource, /execution\.concurrency \?\? 1/, 'unproven concurrency must remain opt-in')
   assert.match(usageCliSource, /batchDecode: execution\.batchDecode === true/, 'unproven batch decoding must remain opt-in')
   assert.match(usageCliSource, /execution\.workers \?\? args\.workers/, 'private experiments must preserve the explicit user worker option')
-  const usageOptionsSource = await readFile('packages/usage/src/options.ts', 'utf8')
+  const usageOptionsSource = await readFile('src/cli/options.ts', 'utf8')
   assert.match(usageOptionsSource, /workers: 1/, 'CPU worker memory costs require serial defaults')
   assert.match(usageOptionsSource, /\['1', '2', '4'\]\.includes\(value\)/, 'worker counts must stay bounded')
-  assert.match(usageCliSource, /new Worker\(new URL\('\.\/worker\.js', import\.meta\.url\)/, 'worker entry must be emitted by the same consumer build')
+  assert.match(usageCliSource, /new Worker\(new URL\('\.\/cli-worker\.js', import\.meta\.url\)/, 'worker entry must be emitted by the same package build')
   assert.match(usageCliSource, /sibling\.postMessage\('abort'\)/, 'worker failure must cancel siblings')
   assert.match(usageCliSource, /if \(failures\.length !== 0\)/, 'usage must reject incomplete scan coverage before printing totals')
   assert.match(usageCliSource, /worker\.terminate\(\)/, 'all worker lifetimes must finish before returning')
-  assert.match(usageBuildSource, /worker: 'src\/worker\.ts'/)
-  const usageWorkerSource = await readFile('packages/usage/src/worker.ts', 'utf8')
-  assert.match(usageWorkerSource, /from 'huihua'/)
-  assert.doesNotMatch(usageWorkerSource, /src\/providers|src\/shared|JSON\.parse|readFile|createReadStream/)
+  const usageWorkerSource = await readFile('src/cli/worker.ts', 'utf8')
+  assert.match(usageWorkerSource, /from '\.\/index\.ts'/)
+  assert.doesNotMatch(usageWorkerSource, /\.\.\/providers|\.\.\/shared|JSON\.parse|readFile|createReadStream/)
   assert.match(usageWorkerSource, /parentPort\.postMessage\(builder\.partition\(\)\)/, 'workers must transport compact accumulator state, not records/events')
   assert.match(usageLedgerSource, /schema: 'usage-partition\/v2'/)
   assert.match(usageLedgerSource, /partition\.identities/, 'cross-worker identities must reach the original report builder')
   assert.match(usageLedgerSource, /event\.providerMetadata\.native_usage_context/, 'recordless usage must use provider-owned recorded context')
-  assert.match(usageReportSource, /from 'huihua'/, 'the CLI report wrapper consumes the public SDK')
-  assert.match(usageReportSource, /from 'huihua\/observe'/, 'the CLI report wrapper must use the published usage ledger primitive')
-  assert.doesNotMatch(`${usageCliSource}\n${usageReportSource}\n${usageLedgerSource}`, /src\/providers|src\/shared|src\/registry/)
+  assert.match(usageReportSource, /from '\.\.\/observe\/index\.ts'/, 'the CLI report wrapper must use the public usage ledger primitive')
+  assert.doesNotMatch(usageReportSource, /\.\.\/(?:providers|shared|registry)\//, 'the CLI report wrapper must not decode sources or import provider implementations')
   assert.match(usageReportSource, /schema: 'huihua-usage\/v2'/, 'the CLI owns a versioned daily/model report, independent of agent-session/v1')
   assert.match(usageLedgerSource, /readonly daily:/)
   assert.match(usageLedgerSource, /readonly modelBreakdowns:/)
@@ -343,7 +341,6 @@ export async function policy(): Promise<void> {
   if (documents.length === 0)
     throw new Error('missing pnpm lockfile graph')
   let projectGraphFound = false
-  let usageImporterFound = false
   let webImporterFound = false
   for (const document of documents) {
     if (document.errors.length)
@@ -375,13 +372,7 @@ export async function policy(): Promise<void> {
         }
       }
     }
-    const usageImporter = lock.importers['packages/usage']
-    if (usageImporter?.dependencies?.huihua?.specifier === 'workspace:*'
-      && usageImporter.dependencies.huihua.version === 'link:../..') {
-      if (usageImporterFound)
-        throw new Error('duplicate usage CLI workspace importer')
-      usageImporterFound = true
-    }
+    assert.equal(lock.importers['packages/usage'], undefined, 'the usage CLI must not remain a workspace package')
     const webImporter = lock.importers['packages/web']
     if (webImporter?.dependencies?.huihua?.specifier === 'workspace:*'
       && webImporter.dependencies.huihua.version === 'link:../..') {
@@ -392,8 +383,6 @@ export async function policy(): Promise<void> {
   }
   if (!projectGraphFound)
     throw new Error('missing pnpm project graph')
-  if (!usageImporterFound)
-    throw new Error('missing pinned pnpm importer for the usage CLI workspace package')
   if (!webImporterFound)
     throw new Error('missing pinned pnpm importer for the web viewer workspace package')
   const config = parseAllDocuments(await readFile('pnpm-workspace.yaml', 'utf8'))[0]!.toJS() as {
@@ -495,8 +484,9 @@ export async function policy(): Promise<void> {
         if (builtins.has(specifier)) {
           if (browserArm.test(name) || name.startsWith('browser/'))
             throw new Error(`browser layer must not import ${specifier}: ${name}`)
+          const cliBuiltin = name.startsWith('cli/') && ['node:url', 'node:worker_threads'].includes(specifier)
           if (
-            !allowedNode.has(specifier)
+            (!allowedNode.has(specifier) && !cliBuiltin)
             || name.startsWith('contracts/')
             || name.startsWith('observe/')
             || name === 'registry.ts'
@@ -532,11 +522,20 @@ export async function policy(): Promise<void> {
       if (
         target.startsWith('providers/')
         && name !== 'index.ts'
+        && !name.startsWith('cli/')
         && !name.startsWith(`providers/${target.split('/')[1]}/`)
       ) {
         throw new Error(
           `provider coupling/composition root: ${name} -> ${target}`,
         )
+      }
+      if (
+        name.startsWith('cli/')
+        && !/^(?:cli|contracts|observe|providers)\//.test(target)
+        && target !== 'index.ts'
+        && target !== 'registry.ts'
+      ) {
+        throw new Error(`CLI dependency direction: ${name} -> ${target}`)
       }
       if (target.startsWith('browser/') && !name.startsWith('browser/'))
         throw new Error(`browser layer is an entry surface: ${name} -> ${target}`)
@@ -578,11 +577,10 @@ export async function policy(): Promise<void> {
       }
       if (ts.isCallExpression(node)) {
         const call = node.expression.getText(ast)
+        const cliOutput = name.startsWith('cli/') && /^process\.(?:stdout|stderr)\.write$/.test(call)
         if (
-          /^(?:fetch|eval|Function|require)$/.test(call)
-          || /\.(?:write|writeFile|appendFile|unlink|rename|mkdir|rm|truncate|createWriteStream)$/.test(
-            call,
-          )
+          (!cliOutput && /\.(?:write|writeFile|appendFile|unlink|rename|mkdir|rm|truncate|createWriteStream)$/.test(call))
+          || /^(?:fetch|eval|Function|require)$/.test(call)
         ) {
           throw new Error(
             `side effect outside read-only data scope: ${name}: ${call}`,
@@ -606,7 +604,7 @@ export async function policy(): Promise<void> {
           if (
             !new Set(
               node.moduleSpecifier.text === 'node:fs'
-                ? ['createReadStream']
+                ? ['createReadStream', 'realpathSync']
                 : ['open', 'stat', 'readdir', 'realpath'],
             ).has(element.propertyName?.text ?? element.name.text)
           ) {

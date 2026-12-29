@@ -81,7 +81,7 @@ Huihua's own decisions remain in
   skill call counts and per-day trends.
   Huihua has no equivalent public
   projection today; its usage arithmetic lives only in the private
-  `@huihua/usage` CLI.
+  built-in `huihua usage` CLI.
 
 ## Gaps found in Huihua
 
@@ -113,9 +113,12 @@ Huihua's own decisions remain in
 - `createSessionMetrics` and `sessionMetricsOf` provide streaming and snapshot
   event counts, tool-name breakdowns, explicit assistant models and the
   earliest/latest parseable timestamp span.
-- `@huihua/usage` keeps its CLI schema, filters, semantics labels, formatting,
-  worker orchestration and failure policy, but now delegates arithmetic and
-  partitions to the public ledger.
+- The built-in `huihua usage` CLI (shipped as `bin.huihua` and
+  `bin.huihua-usage` in the main package) keeps its schema, filters, semantics
+  labels, formatting, worker orchestration and failure policy, but delegates
+  arithmetic and partitions to the public ledger.
+  No separate usage package is
+  published.
 
 ## Deliberately not adopted
 

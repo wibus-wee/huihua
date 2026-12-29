@@ -190,7 +190,24 @@ Prices are caller-supplied per-million-token rates in one currency; Huihua never
 catalog, converts currencies, or treats an estimate as billing evidence.
 Missing counters or
 rates leave the amount `partial`; cumulative observations return `undefined`.
-The `@huihua/usage` CLI remains a token report and supplies no prices.
+The built-in `huihua usage` CLI remains a token report and supplies no prices.
+
+## Usage report CLI
+
+Installing `huihua` includes the usage report executable directly; no separate
+usage package is needed:
+
+```sh
+npx huihua usage --provider claude --since 2026-01-01 --until 2026-01-31 --json
+npx huihua-usage --provider claude --json
+```
+
+`huihua usage` and its `huihua-usage` alias discover local stores through the public
+scan contracts, stream sessions without retaining full snapshots, and print daily/model
+token totals or the `huihua-usage/v2` JSON report.
+They exit nonzero on incomplete discovery, keep partial/unavailable labels and never
+estimate costs unless a caller uses the SDK pricing primitives.
+See the [usage guide](docs/usage-report.md) for options, provider rules and limits.
 
 ## Supplying input directly
 
@@ -393,12 +410,6 @@ not infer facts that a source does not establish.
 Cost estimates use only caller-supplied prices and are labeled `estimated`; provider-reported
 amounts remain separate observations.
 The portable entry adds mount helpers for handed-over files; it still ships no visual surface.
-
-## Example packages
-
-| Name                                           | Description                                                                                                                                                           |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@huihua/usage`](packages/usage/package.json) | A derivative package that uses Huihua to report daily token usage and model breakdowns from local coding-agent sessions. See the [Usage guide](docs/usage-report.md). |
 
 ## Development
 

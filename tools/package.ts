@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
@@ -40,7 +40,7 @@ export async function packageCheck(): Promise<void> {
     const packageRoot = join(root, 'node_modules/huihua')
     const pkg = JSON.parse(
       await readFile(join(packageRoot, 'package.json'), 'utf8'),
-    ) as { name: string, version: string, license: string, exports: Record<string, { types: string, import: string }>, packageManager?: string, scripts?: Record<string, string> }
+    ) as { name: string, version: string, license: string, exports: Record<string, { types: string, import: string }>, bin?: Record<string, string>, packageManager?: string, scripts?: Record<string, string> }
     const sourcePkg = JSON.parse(await readFile('package.json', 'utf8')) as {
       name: string
       version: string
@@ -57,10 +57,30 @@ export async function packageCheck(): Promise<void> {
     assert.equal(pkg.packageManager, undefined)
     assert.equal(pkg.scripts?.prepack, undefined)
     assert.equal(pkg.scripts?.prepare, undefined)
+    assert.deepEqual(pkg.bin, { 'huihua': './dist/cli.js', 'huihua-usage': './dist/cli.js' })
     for (const target of Object.values(pkg.exports)) {
       await readFile(join(packageRoot, target.types))
       await readFile(join(packageRoot, target.import))
     }
+    const cliHelp = execFileSync(process.execPath, [join(packageRoot, 'dist/cli.js'), 'usage', '--help'], { encoding: 'utf8' })
+    assert.ok(cliHelp.includes('huihua usage'))
+    const cliHome = join(root, 'cli-home')
+    const claudeStore = join(cliHome, '.claude/projects/fixture')
+    await mkdir(claudeStore, { recursive: true })
+    await writeFile(join(claudeStore, 'usage.jsonl'), await readFile(resolve('fixtures/claude/usage-only.jsonl')))
+    const cliReport = JSON.parse(execFileSync(process.execPath, [join(packageRoot, 'dist/cli.js'), 'usage', '--provider', 'claude', '--json'], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        HOME: cliHome,
+        CLAUDE_CONFIG_DIR: join(cliHome, '.claude'),
+        CLAUDE_CONFIG_DIRS: '',
+        XDG_CONFIG_HOME: join(cliHome, '.config'),
+      },
+    })) as { schema: string, sessionsScanned: number, usageEventCount: number }
+    assert.equal(cliReport.schema, 'huihua-usage/v2')
+    assert.equal(cliReport.sessionsScanned, 1)
+    assert.ok(cliReport.usageEventCount > 0)
     const fixture = resolve('fixtures/codex/tool-call.jsonl')
     await writeFile(join(root, 'registry-smoke.mjs'), `
       import assert from 'node:assert/strict';

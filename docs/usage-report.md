@@ -1,6 +1,6 @@
 # Local usage report
 
-`@huihua/usage` is a standalone workspace CLI.
+`huihua usage` (with the `huihua-usage` alias) is the built-in usage report CLI shipped by the main `huihua` package; installing `huihua` needs no separate usage subpackage.
 It discovers through public `sessions.scan()` and streams public `sessions.open(ref)` frames.
 Any reported discovery failure produces a nonzero exit with diagnostics and no report, even when other sources are readable; incomplete source coverage must not look like complete daily totals.
 Claude and Codex expose optional `consumeUsage`: the same provider parser supplies Usage events with recorded model/identity context (same-record Claude facts and provenanced Codex turn contexts), parent-lineage metadata and all diagnostics, without constructing or delivering complete native records.
@@ -11,10 +11,12 @@ Explicit provider filters compose the existing registry through `huihua/registry
 The report retains only the active session's current record, compact daily/model accumulators and response identity keys, not all records or events.
 Completed sources release their native record and model scratch state; this also prevents retaining whole buffered JSON snapshots across sources.
 
-After `pnpm build` emits Huihua and the standalone CLI, run:
+After installing `huihua`, or after `pnpm build` in a checkout, run:
 
 ```sh
-pnpm --filter @huihua/usage start -- --provider claude --since 2026-01-01 --until 2026-01-31 --timezone America/Los_Angeles --json
+npx huihua usage --provider claude --since 2026-01-01 --until 2026-01-31 --timezone America/Los_Angeles --json
+npx huihua-usage --provider claude --json
+node dist/cli.js usage --provider claude --json
 ```
 
 The default text output is a daily token table with model rows and grand totals: input, output, cache creation, cache read and total tokens.
@@ -145,7 +147,8 @@ No benchmark result files are retained in the repository.
 
 ## Architecture decision and compatibility
 
-**Owner:** `src/observe/usage.ts` owns the public usage ledger, provider-aware daily/model/session arithmetic, confidence labels and model evidence projection; `packages/usage/src/report.ts` wraps it with CLI filters, `huihua-usage/v2` schema, semantics labels and formatting.
+**Owner:** `src/observe/usage.ts` owns the public usage ledger, provider-aware daily/model/session arithmetic, confidence labels and model evidence projection; `src/cli/report.ts` wraps it with CLI filters, `huihua-usage/v2` schema, semantics labels and formatting.
+The executable entry, worker and option parser are shipped by the main `huihua` package (`bin.huihua` / `bin.huihua-usage`).
 Source reading/normalization remain provider-owned. `docs/architecture.md` records the decision and `tools/policy.ts` enforces public-only imports, absence of report source decoding/I/O, daily/model v2 output, public ledger reuse and the optional selection capability.
 
 The SDK also exports `estimateUsageCost(observation, price)` and optional ledger pricing for caller-supplied per-million-token rates and tiers.
@@ -156,7 +159,8 @@ Global ccusage deduplication would assert unsupported provider semantics.
 Adding canonical model/billing fields would change serialized core sessions and require unrelated golden changes.
 The report uses public record associations and existing normalized facts instead, without another provider parser.
 
-**Compatibility:** private CLI JSON changes to `huihua-usage/v2`; the unreleased observation-only v1 product is superseded.
+**Compatibility:** the CLI output changes to `huihua-usage/v2`; the unreleased observation-only v1 product is superseded.
+The main `huihua` package now owns the executable directly; no `@huihua/usage` subpackage is published.
 Huihua's SPI, `agent-session/v1` and provider parsers are unchanged by this correction.
 The subsequent optimizations add the independent `/registry` export, optional `FrameSelection.metadataKeys`, optional `OpenSession.consume`, `OpenSession.consumeUsage`, `OpenSession.consumeUsageFacts` and opt-in `ReadOptions.batchDecode`, without changing existing root exports or default stream/selection semantics.
 No dependency is added; TypeScript and pinned `pnpm@12.4.2` remain.
