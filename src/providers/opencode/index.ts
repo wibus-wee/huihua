@@ -15,7 +15,7 @@ import { readJson } from '../../shared/json-file.ts'
 import { exists, files, positiveLimit } from '../../shared/paths.ts'
 import { scanSource } from '../../shared/scan.ts'
 import type { Row } from '../../shared/sqlite.ts'
-import { binarySafe, decodeValue, SqliteReader } from '../../shared/sqlite.ts'
+import { binarySafe, decodeValue, selectRows, SqliteReader } from '../../shared/sqlite.ts'
 import {
   array,
   object,
@@ -204,13 +204,9 @@ async function associated(
   id: string,
   keys: readonly string[],
   column = 'session_id',
+  signal?: AbortSignal,
 ): Promise<Row[]> {
-  const rows: Row[] = []
-  for await (const row of db.rows(table)) {
-    if (row[column] === id)
-      rows.push(row)
-  }
-  return rows.sort(compare(keys))
+  return (await selectRows(db, table, column, id, signal)).sort(compare(keys))
 }
 async function* readDatabase(ref: SessionRef, options: ReadOptions) {
   const id = string(ref.source.locator?.id)
@@ -266,6 +262,8 @@ async function* readDatabase(ref: SessionRef, options: ReadOptions) {
           : columns.includes('position')
             ? ['position']
             : ['session_id'],
+        'session_id',
+        options.signal,
       )) {
         const decoded = decodeValue(row.data)
         emitRow(
@@ -307,6 +305,8 @@ async function* readDatabase(ref: SessionRef, options: ReadOptions) {
             : cols.includes('time_created')
               ? ['time_created', 'id']
               : ['id'],
+          'session_id',
+          options.signal,
         )) {
           const decoded = decodeValue(row.data)
           const data
@@ -330,32 +330,95 @@ async function* readDatabase(ref: SessionRef, options: ReadOptions) {
     }
     if (db.tables.has('message')) {
       const cols = db.columns('message')
-      const allIds = new Set<string>()
+      const partCols = db.columns('part')
+      const hasPartMessageId = partCols.includes('message_id')
+      const hasPartSessionId = partCols.includes('session_id')
+      const messageIndex = cols.includes('session_id')
+        ? db.indexes('message').find(candidate => candidate.columns[0] === 'session_id')
+        : undefined
+      let allIds: Set<string> | undefined
       const messages: Row[] = []
-      for await (const row of db.rows('message')) {
-        options.signal?.throwIfAborted()
-        if (typeof row.id === 'string')
-          allIds.add(row.id)
-        if (row.session_id === id)
-          messages.push(row)
+      if (messageIndex !== undefined) {
+        messages.push(...await selectRows(db, 'message', 'session_id', id, options.signal))
+      }
+      else {
+        allIds = new Set<string>()
+        for await (const row of db.rows('message')) {
+          options.signal?.throwIfAborted()
+          if (typeof row.id === 'string')
+            allIds.add(row.id)
+          if (row.session_id === id)
+            messages.push(row)
+        }
       }
       messages.sort(compare(cols.includes('time_created') ? ['time_created', 'id'] : ['id']))
       const selectedIds = new Set(messages.map(row => string(row.id) ?? ''))
       const parts = new Map<string, Row[]>()
-      const orphans: Row[] = []
-      if (db.columns('part').includes('message_id')) {
-        // Buffer only this read's selected parts; unrelated sessions never enter the groups.
-        for await (const row of db.rows('part')) {
-          options.signal?.throwIfAborted()
+      const orphanCandidates: Row[] = []
+      if (hasPartMessageId) {
+        const partByMessage = db.indexes('part').find(candidate => candidate.columns[0] === 'message_id')
+        const partBySession = hasPartSessionId
+          ? db.indexes('part').find(candidate => candidate.columns[0] === 'session_id')
+          : undefined
+        const addPart = (row: Row): boolean => {
           if (typeof row.message_id === 'string' && selectedIds.has(row.message_id)) {
             const group = parts.get(row.message_id) ?? []
             group.push(row)
             parts.set(row.message_id, group)
+            return true
           }
-          if (row.session_id === id && !allIds.has(String(row.message_id)))
-            orphans.push(row)
+          return false
+        }
+        // Buffer only this read's selected parts; use native indexes when present so
+        // multi-session stores avoid repeated full table scans.
+        if (partByMessage !== undefined && (partBySession !== undefined || !hasPartSessionId)) {
+          const seenRowIds = new Set<number | bigint>()
+          for (const messageId of selectedIds) {
+            for (const rowid of await db.rowIds(partByMessage, [messageId])) {
+              options.signal?.throwIfAborted()
+              if (seenRowIds.has(rowid))
+                continue
+              seenRowIds.add(rowid)
+              const row = await db.rowById('part', rowid)
+              if (row !== undefined)
+                addPart(row)
+            }
+          }
+          if (partBySession !== undefined) {
+            for (const rowid of await db.rowIds(partBySession, [id])) {
+              options.signal?.throwIfAborted()
+              if (seenRowIds.has(rowid))
+                continue
+              seenRowIds.add(rowid)
+              const row = await db.rowById('part', rowid)
+              if (row !== undefined && !addPart(row))
+                orphanCandidates.push(row)
+            }
+          }
+        }
+        else {
+          for await (const row of db.rows('part')) {
+            options.signal?.throwIfAborted()
+            if (!addPart(row) && row.session_id === id)
+              orphanCandidates.push(row)
+          }
         }
         for (const group of parts.values()) group.sort(compare(['id']))
+      }
+      let orphans: Row[] = []
+      if (hasPartMessageId && hasPartSessionId && orphanCandidates.length > 0) {
+        if (allIds !== undefined) {
+          orphans = orphanCandidates.filter(row => !allIds.has(String(row.message_id)))
+        }
+        else {
+          const missing = new Set(orphanCandidates.map(row => String(row.message_id)))
+          for await (const row of db.rows('message')) {
+            options.signal?.throwIfAborted()
+            if (typeof row.id === 'string' && missing.delete(row.id) && missing.size === 0)
+              break
+          }
+          orphans = orphanCandidates.filter(row => missing.has(String(row.message_id)))
+        }
         orphans.sort(compare(['id']))
       }
       if (!cols.includes('session_id')) {
@@ -421,32 +484,27 @@ async function* readDatabase(ref: SessionRef, options: ReadOptions) {
           }
         }
       }
-      if (
-        db.columns('part').includes('message_id')
-        && db.columns('part').includes('session_id')
-      ) {
+      if (hasPartMessageId && hasPartSessionId) {
         for (const row of orphans) {
-          if (!allIds.has(String(row.message_id))) {
-            const decoded = decodeValue(row.data)
-            ingest.diagnostic(
-              'PartialParse',
-              'orphan part without message metadata',
-            )
-            emitRow(
-              ingest,
-              ref.source.path,
-              'part',
-              row,
-              decoded.native,
-              () =>
-                ingest.unknown(
-                  string(object(decoded.native).type) ?? 'untyped',
-                  decoded.native,
-                ),
-              decoded,
-            )
-            yield* ingest.drain()
-          }
+          const decoded = decodeValue(row.data)
+          ingest.diagnostic(
+            'PartialParse',
+            'orphan part without message metadata',
+          )
+          emitRow(
+            ingest,
+            ref.source.path,
+            'part',
+            row,
+            decoded.native,
+            () =>
+              ingest.unknown(
+                string(object(decoded.native).type) ?? 'untyped',
+                decoded.native,
+              ),
+            decoded,
+          )
+          yield* ingest.drain()
         }
       }
     }

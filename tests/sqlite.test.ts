@@ -509,3 +509,79 @@ void it('indexed Devin sessions parse identically to full-table scans', async (t
   ) as unknown
   assert.deepEqual(normalize(parsed[0]), normalize(parsed[1]))
 })
+
+void it('indexed OpenCode sessions seek native indexes and match full-table scans', async (t) => {
+  const root = await directory(t)
+  const baseSql = `${await readFile(resolve('fixtures/opencode/simple.sql'), 'utf8')}
+    CREATE TABLE todo(id TEXT PRIMARY KEY, session_id TEXT, data TEXT);
+    INSERT INTO session VALUES('other','other','/other',NULL,1767225600000,1767225601000);
+    INSERT INTO message VALUES('m2','session-1',1767225601000,'{"role":"assistant"}'), ('foreign','other',1767225600000,'{}');
+    INSERT INTO part VALUES
+      ('p2','m2','session-1',0,'{"type":"text","text":"second"}'),
+      ('p-cross','m2','other',0,'{"type":"text","text":"cross"}'),
+      ('p-foreign','foreign','session-1',0,'{"type":"text","text":"foreign-ref"}'),
+      ('p-orphan','missing','session-1',0,'{"type":"text","text":"orphan"}'),
+      ('p-other','foreign','other',0,'{}');
+    INSERT INTO todo VALUES('t1','session-1','{"title":"todo"}'), ('t2','other','{"title":"skip"}');`
+  const indexSql = `
+    CREATE INDEX message_session_time_created_id_idx ON message(session_id, time_created, id);
+    CREATE INDEX part_session_idx ON part(session_id);
+    CREATE INDEX part_message_id_id_idx ON part(message_id, id);
+    CREATE INDEX todo_session_idx ON todo(session_id);`
+  const plainPath = join(root, 'plain.db')
+  const indexedPath = join(root, 'indexed.db')
+  for (const [path, extra] of [[plainPath, ''], [indexedPath, indexSql]] as const) {
+    const db = new DatabaseSync(path)
+    db.exec(baseSql + extra)
+    db.close()
+  }
+  const plain = await sessions.parse('opencode', { path: plainPath, format: 'opencode_sqlite', id: 'session-1', locator: { id: 'session-1' } })
+  const rows = t.mock.method(SqliteReader.prototype, 'rows')
+  const indexed = await sessions.parse('opencode', { path: indexedPath, format: 'opencode_sqlite', id: 'session-1', locator: { id: 'session-1' } })
+  const scannedTables = rows.mock.calls.map(call => call.arguments[0])
+  assert.ok(!scannedTables.includes('part'), `unexpected full scan of part: ${scannedTables.join(', ')}`)
+  assert.ok(!scannedTables.includes('todo'), `unexpected full scan of todo: ${scannedTables.join(', ')}`)
+  const normalize = (session: unknown) => JSON.parse(
+    JSON.stringify(session).replaceAll(/huihua-sqlite-[^/]+\/(?:plain|indexed)\.db/g, 'opencode.db'),
+  ) as unknown
+  assert.deepEqual(normalize(indexed), normalize(plain))
+  assert.ok(indexed.diagnostics.some(d => d.message.includes('orphan part')))
+})
+
+void it('indexed OpenCode sessions without orphan parts never scan message or part', async (t) => {
+  const path = join(await directory(t), 'clean-indexed.db')
+  const db = new DatabaseSync(path)
+  db.exec(`${await readFile(resolve('fixtures/opencode/simple.sql'), 'utf8')}
+    CREATE TABLE session_message(id TEXT PRIMARY KEY, session_id TEXT, seq INTEGER, type TEXT, data TEXT);
+    CREATE INDEX message_session_time_created_id_idx ON message(session_id, time_created, id);
+    CREATE INDEX part_session_idx ON part(session_id);
+    CREATE INDEX part_message_id_id_idx ON part(message_id, id);
+    CREATE INDEX session_message_session_seq_idx ON session_message(session_id, seq);
+    INSERT INTO session_message VALUES('sm1','session-1',1,'user','{"text":"hi"}');`)
+  db.close()
+  const rows = t.mock.method(SqliteReader.prototype, 'rows')
+  const session = await sessions.parse('opencode', { path, format: 'opencode_sqlite', id: 'session-1', locator: { id: 'session-1' } })
+  const scannedTables = rows.mock.calls.map(call => call.arguments[0])
+  assert.deepEqual(scannedTables, ['session'], `expected only session scan, got: ${scannedTables.join(', ')}`)
+  assert.deepEqual(session.records.filter(r => r.source.table === 'part').map(r => (r.native as { id: string }).id), ['p0'])
+  assert.deepEqual(session.records.filter(r => r.source.table === 'session_message').map(r => (r.native as { id: string }).id), ['sm1'])
+})
+
+void it('SqliteReader reuses decoders cleanly after invalid UTF-8 bytes', async (t) => {
+  const path = join(await directory(t), 'utf8-recovery.db')
+  const db = new DatabaseSync(path)
+  db.exec('CREATE TABLE t(id INTEGER PRIMARY KEY, text_val TEXT, raw_val BLOB);')
+  const insert = db.prepare('INSERT INTO t VALUES(?, ?, ?)')
+  insert.run(1, 'before-😀', Buffer.from([0xFF, 0xFE]))
+  insert.run(2, 'after-中文', Buffer.from('ok'))
+  db.close()
+  const reader = await SqliteReader.open(path)
+  try {
+    const actual = []
+    for await (const row of reader.rows('t')) actual.push(row)
+    assert.deepEqual(actual.map(row => row.text_val), ['before-😀', 'after-中文'])
+    assert.deepEqual(actual[0]!.raw_val, Buffer.from([0xFF, 0xFE]))
+    assert.deepEqual(actual[1]!.raw_val, Buffer.from('ok'))
+  }
+  finally { await reader.close() }
+})

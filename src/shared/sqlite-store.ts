@@ -5,7 +5,7 @@ import { Ingestion, openFrom } from './ingestion.ts'
 import { exists, files, positiveLimit } from './paths.ts'
 import { scanSource } from './scan.ts'
 import type { Row } from './sqlite.ts'
-import { binarySafe, SqliteReader } from './sqlite.ts'
+import { binarySafe, selectRows, SqliteReader } from './sqlite.ts'
 import { optional } from './value.ts'
 
 /** Select a native session and retain its complete metadata and ordered row evidence. */
@@ -47,24 +47,7 @@ export function sqliteStoreProvider(adapter: {
       ingest.patch({ ...facts, ...optional('id', ref.metadata.id_origin === 'caller' ? undefined : nativeId), ...optional('metadata', ref.metadata.id_origin === 'caller' ? { ...facts.metadata, id_origin: 'caller' } : facts.metadata) })
       ingest.emit('system', { sourceType: 'session_metadata', payload: binarySafe(selected) })
       yield* ingest.drain()
-      const rows: Row[] = []
-      const index = db.indexes(adapter.table).find(candidate => candidate.columns[0] === 'session_id')
-      if (index !== undefined) {
-        const found: { rowid: number | bigint, row: Row }[] = []
-        for (const rowid of await db.rowIds(index, [id])) {
-          const row = await db.rowById(adapter.table, rowid)
-          if (row !== undefined)
-            found.push({ rowid, row })
-        }
-        found.sort((a, b) => (a.rowid < b.rowid ? -1 : a.rowid > b.rowid ? 1 : 0))
-        rows.push(...found.map(entry => entry.row))
-      }
-      else {
-        for await (const row of db.rows(adapter.table)) {
-          if (row.session_id === id)
-            rows.push(row)
-        }
-      }
+      const rows = await selectRows(db, adapter.table, 'session_id', id, options.signal)
       await adapter.normalize(ingest, rows, selected, ref, options)
       const changed = await db.changedPaths()
       if (changed.length !== 0)

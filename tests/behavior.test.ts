@@ -1170,6 +1170,27 @@ void it('Antigravity exact relative Markdown roots retain explicit acquisition',
   assert.deepEqual(scan.refs.map(r => r.source.path), [resolve(path)])
 })
 
+void it('Antigravity default discovery skips brain scratch trees and unrelated nested databases', async (t) => {
+  const root = await directory(t)
+  const transcript = join(root, '.gemini/antigravity-cli/brain/native/.system_generated/logs/transcript.jsonl')
+  const artifact = join(root, '.gemini/antigravity-cli/brain/native/task.md')
+  const scratchDb = join(root, '.gemini/antigravity-cli/brain/native/scratch/fixture.db')
+  const stepJsonl = join(root, '.gemini/antigravity-cli/brain/native/.system_generated/steps/1/output.jsonl')
+  const conversationDb = join(root, '.gemini/antigravity-cli/conversations/conv-1.db')
+  await put(transcript, JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'hello' }))
+  await put(artifact, '# artifact')
+  await put(scratchDb, 'not a conversation database')
+  await put(stepJsonl, JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', content: 'ignored' }))
+  await mkdir(dirname(conversationDb), { recursive: true })
+  await writeFile(conversationDb, await readFile(resolve('fixtures/antigravity/steps.db')))
+  const scan = await sessions.scan({ providers: ['antigravity'], homeDir: root })
+  assert.deepEqual(scan.failures, [])
+  assert.deepEqual(
+    scan.refs.map(ref => ref.source.path).sort(),
+    [artifact, transcript, conversationDb].sort(),
+  )
+})
+
 void it('Claude Desktop sidecar supplies recorded title and preserves distinct native identities', async (t) => {
   const root = await directory(t)
   const local = join(root, 'local_desktop')
