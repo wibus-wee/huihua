@@ -13,7 +13,7 @@ import {
 } from '../../shared/ingestion.ts'
 import { readJson } from '../../shared/json-file.ts'
 import { exists, files, positiveLimit } from '../../shared/paths.ts'
-import { scanSource } from '../../shared/scan.ts'
+import { prefetch, scanSource } from '../../shared/scan.ts'
 import type { Row } from '../../shared/sqlite.ts'
 import { binarySafe, decodeValue, selectRows, SqliteReader } from '../../shared/sqlite.ts'
 import {
@@ -660,22 +660,39 @@ export const opencodeProvider = {
   },
   async* scan(options: ScanOptions = {}): AsyncGenerator<ScanEvent> {
     const explicitFiles = new Set(roots(options).map(p => resolve(p)))
-    for await (const path of files(roots(options), p => /\.(?:db|sqlite|json)$/.test(p), options, 'opencode')) {
+    const headerLimit = positiveLimit(options.headerBytes, 65536)
+    const prunedStorageDirs = new Set(['message', 'part', 'session_diff', 'todo'])
+    const accepts = (path: string): boolean => {
+      if (!/\.(?:db|sqlite|json)$/.test(path))
+        return false
+      if (!path.endsWith('.json') || explicitFiles.has(path))
+        return true
+      const directories = dirname(path).split(sep)
+      return directories.some(p => p === 'session' || p === 'info')
+        && !directories.some(p => p === 'message' || p === 'part')
+    }
+    const descend = (path: string): boolean =>
+      !(prunedStorageDirs.has(basename(path)) && basename(dirname(path)) === 'storage')
+    type Item = string | Extract<ScanEvent, { type: 'failure' }>
+    const traversal = files(roots(options), accepts, options, 'opencode', descend)[Symbol.asyncIterator]()
+    for await (const item of prefetch<Item, Awaited<ReturnType<typeof readJson>> | undefined>(
+      8,
+      async () => traversal.next(),
+      async value => typeof value === 'string' && value.endsWith('.json')
+        ? readJson(value, headerLimit, true, options.signal)
+        : undefined,
+      32,
+    )) {
+      const path = item.value
       if (typeof path !== 'string') {
         yield path
         continue
       }
       const json = path.endsWith('.json')
-      const directories = dirname(path).split(sep)
-      if (json && !explicitFiles.has(path)
-        && (!directories.some(p => p === 'session' || p === 'info')
-          || directories.some(p => p === 'message' || p === 'part'))) {
-        continue
-      }
       const source = { path, format: json ? 'opencode_files' : 'opencode_sqlite' }
       yield* scanSource('opencode', source, options, async function* () {
         if (json) {
-          const native = await readJson(path, positiveLimit(options.headerBytes, 65536), true, options.signal)
+          const native = (await item.ready)!
           if (!explicitFiles.has(path)) {
             const v = object(native.native)
             // Retain documented older metadata with full native facts, including pre-prefix IDs.

@@ -10,20 +10,27 @@ export interface PrefetchItem<T, R> {
 }
 /**
  * Scan bounded-concurrency read window. Pull traversal items ahead only while
- * read tasks are in flight, so at most bound reads and one extra traversal
- * step run concurrently; yielding stays in the original pull order.
+ * read tasks are in flight, so at most bound reads (ramping up to maxBound on
+ * sustained scans) and one extra traversal step run concurrently; yielding
+ * stays in the original pull order.
  */
 export async function* prefetch<T, R>(
   bound: number,
   next: () => Promise<IteratorResult<T>>,
   read: (value: T) => Promise<R>,
+  maxBound = bound,
 ): AsyncGenerator<PrefetchItem<T, R>> {
   const pending: PrefetchItem<T, R>[] = []
+  let window = bound
+  let yielded = 0
+  let exhausted = false
   for (;;) {
-    while (pending.length < bound) {
+    while (!exhausted && pending.length < window) {
       const result = await next()
-      if (result.done)
+      if (result.done) {
+        exhausted = true
         break
+      }
       // Synchronous throws surface here; rejections are captured for the
       // consumer so a failed read lands at its own position. Attach a handler
       // at once: queued or detached reads never report an unhandled rejection.
@@ -35,6 +42,9 @@ export async function* prefetch<T, R>(
     if (item === undefined)
       return
     yield item
+    yielded++
+    if (window < maxBound && yielded >= window)
+      window = Math.min(maxBound, window * 2)
   }
 }
 

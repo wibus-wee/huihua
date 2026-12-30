@@ -75,7 +75,23 @@ export async function persistedIdentity(db: SqliteReader, path: string, storage:
     if (!sidecar)
       return
   }
-  for await (const row of db.rows('meta')) {
+  const metaIndex = db.indexes('meta').find(candidate => candidate.columns[0] === 'key')
+  const metaRows: Row[] = []
+  if (metaIndex !== undefined) {
+    const ids = [...await db.rowIds(metaIndex, ['0'])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    for (const rowid of ids) {
+      const candidate = await db.rowById('meta', rowid)
+      if (candidate !== undefined)
+        metaRows.push(candidate)
+    }
+  }
+  else {
+    for await (const row of db.rows('meta')) {
+      if (row.key === '0')
+        metaRows.push(row)
+    }
+  }
+  for (const row of metaRows) {
     if (row.key !== '0')
       continue
     const bytes = hex(row.value)
@@ -92,18 +108,42 @@ export async function persistedIdentity(db: SqliteReader, path: string, storage:
       || (uuid.test(directoryId) && id.toLowerCase() !== directoryId.toLowerCase())) {
       return
     }
-    // Discovery checks the bounded root node, without decoding the full conversation graph.
+    // Discovery checks the bounded root node via its index when present, without scanning all blobs.
+    const rootLower = root.toLowerCase()
+    const blobIndex = db.indexes('blobs').find(candidate => candidate.columns[0] === 'id')
     let found = false
-    for await (const blob of db.rows('blobs')) {
-      if (String(blob.id).toLowerCase() === root.toLowerCase()) {
-        if (!Buffer.isBuffer(blob.data) || hash(blob.data) !== root.toLowerCase())
-          return
-        try {
-          fields(blob.data)
+    if (blobIndex !== undefined) {
+      const keys = root === rootLower ? [rootLower] : [root, rootLower]
+      for (const key of keys) {
+        for (const rowid of await db.rowIds(blobIndex, [key])) {
+          const blob = await db.rowById('blobs', rowid)
+          if (blob !== undefined && String(blob.id).toLowerCase() === rootLower) {
+            if (!Buffer.isBuffer(blob.data) || hash(blob.data) !== rootLower)
+              return
+            try {
+              fields(blob.data)
+            }
+            catch { return }
+            found = true
+            break
+          }
         }
-        catch { return }
-        found = true
-        break
+        if (found)
+          break
+      }
+    }
+    else {
+      for await (const blob of db.rows('blobs')) {
+        if (String(blob.id).toLowerCase() === rootLower) {
+          if (!Buffer.isBuffer(blob.data) || hash(blob.data) !== rootLower)
+            return
+          try {
+            fields(blob.data)
+          }
+          catch { return }
+          found = true
+          break
+        }
       }
     }
     if (!found)
@@ -115,7 +155,7 @@ export async function persistedIdentity(db: SqliteReader, path: string, storage:
       ...optional('workspace', typeof object(sidecar?.native).cwd === 'string' ? { path: String(object(sidecar?.native).cwd) } : undefined),
       metadata: { id_origin: 'native', sourceFamily: storage, ...optional('lastUsedModel', v.lastUsedModel), ...optional('mode', v.mode) },
     }
-    return { facts, row, decoded, root: root.toLowerCase(), sidecar, companion }
+    return { facts, row, decoded, root: rootLower, sidecar, companion }
   }
 }
 

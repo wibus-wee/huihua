@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
-import fsCallbacks from 'node:fs'
 import fs, { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import os, { tmpdir } from 'node:os'
@@ -778,9 +777,9 @@ void it('scan prefetch lands a read failure at its own position and emits siblin
   for (const name of ['first', 'second', 'third'])
     await put(join(root, `${name}.jsonl`), `{"n":"${name}"}\n`)
   const denied = join(root, 'second.jsonl')
-  const original = fsCallbacks.createReadStream
-  const broken = Object.assign(new Error('header denied'), { code: 'EACCES', syscall: 'read' })
-  t.mock.method(fsCallbacks, 'createReadStream', (path: fsCallbacks.PathLike, ...rest: unknown[]) => {
+  const original = fs.open
+  const broken = Object.assign(new Error('header denied'), { code: 'EACCES', syscall: 'open' })
+  t.mock.method(fs, 'open', async (path: Parameters<typeof fs.open>[0], ...rest: unknown[]) => {
     if (path === denied)
       throw broken
     return original(path, ...rest as [never])
@@ -1316,4 +1315,95 @@ void it('Claude subagent identity requires native evidence and preserves explici
   assert.equal(mixed.parentSessionId, 'native-session')
   assert.deepEqual(mixed.records.map(record => record.native), [native, conflict])
   assert.ok(mixed.diagnostics.some(diagnostic => diagnostic.message.includes('selected identity is authoritative')))
+})
+
+void it('discovery prunes OpenCode message/part, Claude Desktop workspace, and Qwen non-chat subtrees', async (t) => {
+  const root = await directory(t)
+  const opencode = join(root, 'opencode')
+  await put(join(opencode, 'storage/session/p/ses_ok.json'), '{"id":"ses_ok","title":"kept"}')
+  await put(join(opencode, 'storage/message/s1/m1.json'), '{"id":"m1"}')
+  await put(join(opencode, 'storage/part/m1/p1.json'), '{"id":"p1"}')
+
+  const claudeDesktop = join(root, 'Library/Application Support/Claude/local-agent-mode-sessions')
+  await put(join(claudeDesktop, 'acct/task/local_1/.claude/projects/p/s.jsonl'), '{"type":"user","sessionId":"desktop-ok","message":{"content":"hi"}}\n')
+  await put(join(claudeDesktop, 'acct/task/local_1/node_modules/pkg/index.jsonl'), '{"type":"user","sessionId":"ignored"}\n')
+
+  const qwenId = '11111111-1111-1111-1111-111111111111'
+  await put(join(root, `.qwen/projects/p/chats/${qwenId}.jsonl`), `{"type":"user","sessionId":"${qwenId}"}\n`)
+  await put(join(root, `.qwen/projects/p/subagents/${qwenId}.jsonl`), `{"type":"user","sessionId":"${qwenId}"}\n`)
+  await put(join(root, `.qwen/projects/p/tmp/nested/${qwenId}.jsonl`), `{"type":"user","sessionId":"${qwenId}"}\n`)
+
+  const visited: string[] = []
+  const original = fs.readdir
+  t.mock.method(fs, 'readdir', async (path: string, options: { withFileTypes: true }) => {
+    visited.push(path)
+    return original(path, options)
+  })
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  })
+
+  const ocScan = await sessions.scan({ providers: ['opencode'], roots: { opencode: [opencode] } })
+  assert.deepEqual(ocScan.refs.map(r => r.id), ['ses_ok'])
+  assert.equal(visited.some(p => p.includes('/storage/message') || p.includes('/storage/part')), false)
+
+  visited.length = 0
+  const claudeScan = await sessions.scan({ providers: ['claude'], homeDir: root })
+  assert.deepEqual(claudeScan.refs.map(r => r.id), ['desktop-ok'])
+  assert.equal(visited.some(p => p.includes('node_modules')), false)
+
+  visited.length = 0
+  const qwenScan = await sessions.scan({ providers: ['qwen'], homeDir: root })
+  assert.deepEqual(qwenScan.refs.map(r => r.id), [qwenId])
+  assert.equal(visited.some(p => p.includes('/subagents') || p.includes('/tmp')), false)
+})
+
+void it('header prefilters retain unicode-escaped metadata keys and Pi leading non-session rejection', async (t) => {
+  const root = await directory(t)
+  const escapedCodex = join(root, 'escaped.jsonl')
+  await put(escapedCodex, '{"type":"\\u0073ession_meta","payload":{"id":"escaped-codex"}}\n')
+  const codexScan = await sessions.scan({ providers: ['codex'], roots: { codex: [escapedCodex] } })
+  assert.deepEqual(codexScan.refs.map(r => r.id), ['escaped-codex'])
+
+  const piDir = join(root, 'pi')
+  await put(join(piDir, 'blank-then-bad-then-session.jsonl'), '\n{"foo":"bar"}\n{"type":"session","id":"late"}\n')
+  await put(join(piDir, 'blank-then-session.jsonl'), '\n{"type":"session","id":"valid"}\n{"type":"message","message":{"role":"user","content":"big"}}\n{"type":"session_info","name":"titled"}\n')
+  const piScan = await sessions.scan({ providers: ['pi'], roots: { pi: [piDir] } })
+  assert.deepEqual(piScan.refs.map(r => [r.id, r.title]), [['valid', 'titled']])
+})
+
+void it('collected scan runs providers concurrently while preserving deterministic failure order and deduplication', async () => {
+  let secondStarted = false
+  let releaseFirst: (() => void) | undefined
+  const firstRef: SessionRef = { id: 'first', provider: 'first', source: { path: 'shared', format: 'custom' }, metadata: {} }
+  const first = defineProvider({
+    id: 'first',
+    async detect() { return { provider: 'first', roots: [], available: true } },
+    async* scan(): AsyncGenerator<ScanEvent> {
+      await new Promise<void>((resolve) => {
+        releaseFirst = resolve
+        if (secondStarted)
+          resolve()
+      })
+      yield { type: 'ref', ref: firstRef }
+      yield { type: 'failure', failure: { provider: 'first', scope: 'provider', code: 'IOError', message: 'first-failure' } }
+    },
+    async read() { throw new Error('unused') },
+  })
+  const second = defineProvider({
+    id: 'second',
+    async detect() { return { provider: 'second', roots: [], available: true } },
+    async* scan(): AsyncGenerator<ScanEvent> {
+      secondStarted = true
+      releaseFirst?.()
+      yield { type: 'failure', failure: { provider: 'second', scope: 'provider', code: 'IOError', message: 'second-failure' } }
+    },
+    async read() { throw new Error('unused') },
+  })
+  const result = await createSessionRegistry([first, second]).scan()
+  assert.equal(secondStarted, true)
+  assert.deepEqual(result.refs.map(r => r.id), ['first'])
+  assert.deepEqual(result.failures.map(f => f.message), ['first-failure', 'second-failure'])
 })

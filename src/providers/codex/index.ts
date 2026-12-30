@@ -27,6 +27,7 @@ export const codexProvider = jsonlProvider({
     )
   },
   accepts: path => path.endsWith('.jsonl') || path.endsWith('.jsonl.zst'),
+  headerFilter: bytes => bytes.includes('session_meta') || bytes.includes('\\u'),
   metadata(records, _path, _context, keys) {
     const facts: Partial<Session> = {}
     const wantsWorkspace = keys === undefined || keys.includes('workspace')

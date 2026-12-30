@@ -8,6 +8,7 @@ import { array, object, optional, string, timestamp } from '../../shared/value.t
 export const copilotProvider = jsonlProvider({
   id: 'copilot',
   roots: options => options.roots?.copilot ?? [join(options.homeDir ?? homedir(), '.copilot/session-state')],
+  headerFilter: bytes => bytes.includes('session.') || bytes.includes('\\u'),
   metadata(records) {
     let facts: Partial<Session> = {}
     for (const native of records) {

@@ -20,6 +20,7 @@ const provider = jsonlProvider({
   id: 'deepseek',
   roots,
   accepts,
+  headerFilter: bytes => bytes.includes('session') || bytes.includes('\\u'),
   metadata(records) {
     const v = object(records.find(r => object(r).type === 'session'))
     return { ...optional('id', string(v.id)), ...optional('createdAt', timestamp(v.createdAt)), ...optional('workspace', typeof v.cwd === 'string' ? { path: v.cwd } : undefined), ...optional('parentSessionId', string(v.parentSessionId) ?? string(v.parentSession)), metadata: { ...optional('version', v.version), ...optional('origin', v.origin), ...optional('delegationDepth', v.delegationDepth), ...optional('id_origin', typeof v.id === 'string' ? 'native' : undefined) } }
@@ -121,12 +122,10 @@ export const deepseekProvider = {
       else if (generation(path) === generation(prior.path))
         prior.ambiguous = true
     }
-    for (const [directory, candidate] of selected) {
-      if (candidate.ambiguous) {
-        yield { type: 'failure', failure: scanFailure('deepseek', new SessionError('UnsupportedSchema', `ambiguous DeepSeek session generation in ${directory}`), { path: directory }) }
-        continue
-      }
-      for await (const event of provider.scan({ ...options, roots: { ...options.roots, deepseek: [candidate.path] } })) {
+    const flush = async function* (batch: string[]): AsyncGenerator<ScanEvent> {
+      if (batch.length === 0)
+        return
+      for await (const event of provider.scan({ ...options, roots: { ...options.roots, deepseek: batch } })) {
         if (event.type === 'ref' && event.ref.metadata.version !== generation(event.ref.source.path)) {
           yield { type: 'failure', failure: scanFailure('deepseek', new SessionError('UnsupportedSchema', 'DeepSeek generation filename does not match its native header'), { path: event.ref.source.path, format: event.ref.source.format }) }
         }
@@ -135,5 +134,15 @@ export const deepseekProvider = {
         }
       }
     }
+    const batch: string[] = []
+    for (const [directory, candidate] of selected) {
+      if (candidate.ambiguous) {
+        yield* flush(batch.splice(0))
+        yield { type: 'failure', failure: scanFailure('deepseek', new SessionError('UnsupportedSchema', `ambiguous DeepSeek session generation in ${directory}`), { path: directory }) }
+        continue
+      }
+      batch.push(candidate.path)
+    }
+    yield* flush(batch)
   },
 }

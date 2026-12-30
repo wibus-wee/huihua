@@ -47,6 +47,11 @@
       "browser": "./src/shared/platform/path.browser.ts",
       "node": "./src/shared/platform/path.node.ts",
       "default": "./src/shared/platform/path.node.ts"
+    },
+    "#zstd": {
+      "browser": "./src/shared/platform/zstd.browser.ts",
+      "node": "./src/shared/platform/zstd.node.ts",
+      "default": "./src/shared/platform/zstd.node.ts"
     }
   },
   "exports": {

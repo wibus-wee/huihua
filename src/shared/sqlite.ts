@@ -38,14 +38,14 @@ const textDecoders: Readonly<Record<number, TextDecoder>> = {
   2: new TextDecoder('utf-16le', { fatal: true }),
   3: new TextDecoder('utf-16be', { fatal: true }),
 }
-async function fingerprint(path: string): Promise<string> {
+async function fingerprint(path: string): Promise<{ readonly tag: string, readonly size: number }> {
   try {
     const s = await fs.identity(path)
-    return `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`
+    return { tag: `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`, size: s.size }
   }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT')
-      return 'absent'
+      return { tag: 'absent', size: 0 }
     ioError(error, path)
   }
 }
@@ -575,7 +575,7 @@ export class SqliteReader {
 
   async #read(file: ReadHandle, offset: number, size: number): Promise<Buffer> {
     this.#options.signal?.throwIfAborted()
-    const data = Buffer.alloc(size)
+    const data = Buffer.allocUnsafe(size)
     let done = 0
     while (done < size) {
       const { bytesRead } = await file.read(
@@ -593,19 +593,16 @@ export class SqliteReader {
 
   async #initialize(): Promise<void> {
     const paths = [this.#path, `${this.#path}-wal`, `${this.#path}-journal`]
-    this.#fingerprints = new Map(
-      await Promise.all(
-        paths.map(async path => [path, await fingerprint(path)] as const),
-      ),
-    )
-    if (this.#fingerprints.get(paths[2]!) !== 'absent' && (await fs.stat(paths[2]!)).size > 0) {
+    const infos = await Promise.all(paths.map(fingerprint))
+    this.#fingerprints = new Map(paths.map((path, i) => [path, infos[i]!.tag]))
+    if (infos[2]!.tag !== 'absent' && infos[2]!.size > 0) {
       throw new SessionError(
         'PartialParse',
         'nonempty SQLite rollback journal; read a quiescent backup',
       )
     }
-    const size = (await this.#db.stat()).size
-    if (size === 0 && this.#fingerprints.get(paths[1]!) === 'absent')
+    const size = infos[0]!.size
+    if (size === 0 && infos[1]!.tag === 'absent')
       return
     const head = await this.#read(this.#db, 0, 100)
     if (head.toString('ascii', 0, 16) !== 'SQLite format 3\0') {
@@ -747,29 +744,45 @@ export class SqliteReader {
       if (s0 !== head.readUInt32BE(24) || s1 !== head.readUInt32BE(28))
         fail('SQLite WAL header checksum mismatch')
     }
+    const frameSize = 24 + this.#pageSize
+    const batchFrames = Math.max(1, Math.floor(262144 / frameSize))
+    const saltSlice = head.subarray(16, 24)
     for (
       let offset = index.offset;
-      offset + 24 + this.#pageSize <= size;
-      offset += 24 + this.#pageSize
+      offset + frameSize <= size;
     ) {
-      const frame = await this.#read(file, offset, 24 + this.#pageSize)
-      if (!frame.subarray(8, 16).equals(head.subarray(16, 24)))
-        break // Stale frames after a WAL reset are not part of this transaction.
-      checksum(frame.subarray(0, 8))
-      checksum(frame.subarray(24))
-      if (s0 !== frame.readUInt32BE(16) || s1 !== frame.readUInt32BE(20))
-        break // Stop at the first incomplete/invalid transaction.
-      const page = frame.readUInt32BE(0)
-      if (page === 0)
-        fail('invalid WAL page number')
-      index.pending.set(page, offset + 24)
-      const commitSize = frame.readUInt32BE(4)
-      if (commitSize) {
-        for (const [key, value] of index.pending) index.overlay.set(key, value)
-        index.pending.clear()
-        index.pages = commitSize
+      const available = Math.floor((size - offset) / frameSize)
+      const count = Math.min(available, batchFrames)
+      const batch = await this.#read(file, offset, count * frameSize)
+      let stopped = false
+      for (let i = 0; i < count; i++) {
+        const frameOffset = offset + i * frameSize
+        const frame = batch.subarray(i * frameSize, (i + 1) * frameSize)
+        if (!frame.subarray(8, 16).equals(saltSlice)) {
+          stopped = true
+          break // Stale frames after a WAL reset are not part of this transaction.
+        }
+        checksum(frame.subarray(0, 8))
+        checksum(frame.subarray(24))
+        if (s0 !== frame.readUInt32BE(16) || s1 !== frame.readUInt32BE(20)) {
+          stopped = true
+          break // Stop at the first incomplete/invalid transaction.
+        }
+        const page = frame.readUInt32BE(0)
+        if (page === 0)
+          fail('invalid WAL page number')
+        index.pending.set(page, frameOffset + 24)
+        const commitSize = frame.readUInt32BE(4)
+        if (commitSize) {
+          for (const [key, value] of index.pending) index.overlay.set(key, value)
+          index.pending.clear()
+          index.pages = commitSize
+        }
+        index.offset = frameOffset + frameSize
       }
-      index.offset = offset + 24 + this.#pageSize
+      if (stopped)
+        break
+      offset += count * frameSize
     }
     index.s0 = s0
     index.s1 = s1
@@ -1241,7 +1254,7 @@ export class SqliteReader {
     const checked = [this.#path, `${this.#path}-journal`]
     const now = await Promise.all(checked.map(fingerprint))
     return checked.filter(
-      (path, index) => now[index] !== this.#fingerprints.get(path),
+      (path, index) => now[index]!.tag !== this.#fingerprints.get(path),
     )
   }
 

@@ -32,6 +32,7 @@ export function createPiProvider(options: PiProviderOptions = {}): ReturnType<ty
     identify({ header, explicitFile }) {
       return explicitFile || object(header[0]).type === 'session' ? {} : false
     },
+    headerFilter: (bytes, hasRecord) => !hasRecord || bytes.includes('session') || bytes.includes('\\u'),
     metadata(records) {
       let facts: Partial<Session> = {}
       const metadata: Record<string, unknown> = {}

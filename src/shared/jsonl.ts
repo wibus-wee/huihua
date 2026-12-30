@@ -163,28 +163,29 @@ export async function* jsonLinesFrom(
       yield record
   }
 }
-/** Bounded prefix only; a truncated final header line is never parsed as a complete record. */
-export async function header(
-  path: string,
-  compressed: boolean,
-  budget = 65536,
-  signal?: AbortSignal,
-): Promise<unknown[]> {
-  const limit = positiveLimit(budget, 65536)
-  const parts: Buffer[] = []
-  let size = 0
-  let complete = true
-  // The header prefix is bounded by limit; full-session reads keep the default chunk size.
-  for await (const chunk of chunks(path, compressed, signal, limit)) {
-    const take = Math.min(chunk.length, limit - size)
-    parts.push(chunk.subarray(0, take))
-    size += take
-    if (size >= limit) {
-      complete = false
+const HEADER_DEFAULT_BUDGET = 65536
+const HEADER_INITIAL_READ = 8192
+const HEADER_POOL_MAX = 32
+const headerPool: Buffer[] = []
+
+function countNewlines(data: Buffer, start: number, end: number, limit: number): number {
+  let count = 0
+  let pos = start
+  while (count < limit && pos < end) {
+    const idx = data.indexOf(10, pos)
+    if (idx < 0 || idx >= end)
       break
-    }
+    count++
+    pos = idx + 1
   }
-  const data = Buffer.concat(parts, size)
+  return count
+}
+
+function parseHeaderLines(
+  data: Buffer,
+  complete: boolean,
+  acceptLine?: (bytes: Buffer, hasRecord: boolean) => boolean,
+): unknown[] {
   const records: unknown[] = []
   let start = 0
   for (let position = 1; position <= 8 && start < data.length; position++) {
@@ -192,11 +193,94 @@ export async function header(
     if (newline < 0 && !complete)
       break
     const end = newline < 0 ? data.length : newline + 1
-    const record = line(data.subarray(start, end), position)
-    // Keep malformed physical heads so identification cannot certify a later record instead.
-    if (record)
-      records.push(record.native)
+    const slice = data.subarray(start, end)
+    if (acceptLine === undefined || acceptLine(slice, records.length > 0)) {
+      const record = line(slice, position)
+      // Keep malformed physical heads so identification cannot certify a later record instead.
+      if (record)
+        records.push(record.native)
+    }
     start = end
   }
   return records
+}
+
+/** Bounded prefix only; a truncated final header line is never parsed as a complete record. */
+export async function header(
+  path: string,
+  compressed: boolean,
+  budget = HEADER_DEFAULT_BUDGET,
+  signal?: AbortSignal,
+  acceptLine?: (bytes: Buffer, hasRecord: boolean) => boolean,
+): Promise<unknown[]> {
+  const limit = positiveLimit(budget, HEADER_DEFAULT_BUDGET)
+  signal?.throwIfAborted()
+  if (!compressed) {
+    const pooled = limit === HEADER_DEFAULT_BUDGET ? headerPool.pop() : undefined
+    const buf = pooled ?? Buffer.allocUnsafe(limit)
+    let handle
+    try {
+      handle = await fs.open(path)
+    }
+    catch (error) {
+      if (limit === HEADER_DEFAULT_BUDGET && headerPool.length < HEADER_POOL_MAX)
+        headerPool.push(buf)
+      if (signal?.aborted)
+        throw signal.reason
+      ioError(error, path)
+    }
+    try {
+      let size = 0
+      let complete = true
+      let newlines = 0
+      // Read a small initial window first; most JSONL headers fit well within 8 KiB.
+      let target = Math.min(limit, HEADER_INITIAL_READ)
+      while (size < limit && newlines < 8) {
+        signal?.throwIfAborted()
+        const { bytesRead } = await handle.read(buf, size, target - size, size)
+        if (bytesRead === 0)
+          break
+        const nextSize = size + bytesRead
+        newlines += countNewlines(buf, size, nextSize, 8 - newlines)
+        size = nextSize
+        if (size >= limit) {
+          complete = false
+          break
+        }
+        if (size >= target)
+          target = limit
+      }
+      return parseHeaderLines(buf.subarray(0, size), complete, acceptLine)
+    }
+    catch (error) {
+      if (signal?.aborted)
+        throw signal.reason
+      ioError(error, path)
+    }
+    finally {
+      if (limit === HEADER_DEFAULT_BUDGET && headerPool.length < HEADER_POOL_MAX)
+        headerPool.push(buf)
+      await handle.close()
+    }
+  }
+  const parts: Buffer[] = []
+  let size = 0
+  let complete = true
+  let newlines = 0
+  // The header prefix is bounded by limit; full-session reads keep the default chunk size.
+  for await (const chunk of chunks(path, true, signal, limit)) {
+    const take = Math.min(chunk.length, limit - size)
+    const slice = chunk.subarray(0, take)
+    parts.push(slice)
+    size += take
+    newlines += countNewlines(slice, 0, slice.length, 8 - newlines)
+    if (size >= limit) {
+      complete = false
+      break
+    }
+    if (newlines >= 8)
+      break
+  }
+  const data = parts.length === 1 ? parts[0]! : Buffer.concat(parts, size)
+  return parseHeaderLines(data, complete, acceptLine)
 }

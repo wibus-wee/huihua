@@ -1,6 +1,6 @@
 import { env } from '#env'
 import { homedir } from '#os'
-import { basename, join } from '#path'
+import { basename, isAbsolute, join, relative, sep } from '#path'
 
 import type { Session } from '../../contracts/session.ts'
 import { contentBlocks, jsonlProvider } from '../../shared/ingestion.ts'
@@ -27,6 +27,21 @@ export const qwenProvider = jsonlProvider({
     if (!/^[\da-f-]{32,36}\.jsonl$/i.test(basename(path)))
       return false
     return candidate.roots.some(root => chatPath(path, root))
+  },
+  descend(path, candidate) {
+    return candidate.roots.some((root) => {
+      const rel = relative(root, path)
+      if (rel === '' || isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`))
+        return false
+      const parts = sep === '/' ? rel.split('/') : rel.split(sep)
+      if (parts.length === 1)
+        return true
+      if (parts.length === 2)
+        return parts[1] === 'chats'
+      if (parts.length === 3)
+        return parts[1] === 'chats' && parts[2] === 'archive'
+      return false
+    })
   },
   identify({ path, header, explicitFile }) {
     if (explicitFile)
