@@ -13,6 +13,7 @@ interface Table {
   defaults: ({ value: unknown } | { unsupported: string })[]
   integerKey?: number
   unsupported?: string
+  autoindexes?: (string[] | undefined)[]
 }
 export interface Index {
   root: number
@@ -134,24 +135,55 @@ function unsigned(value: bigint): number {
     fail('oversized SQLite value')
   return Number(value)
 }
+/** Index of the closing quote token opening at `start`, or `sql.length` when unterminated. */
+function quotedEnd(sql: string, start: number): number {
+  const quote = sql[start] === '[' ? ']' : sql[start]!
+  for (let i = start + 1; i < sql.length; i++) {
+    if (sql[i] === quote) {
+      if (quote !== ']' && sql[i + 1] === quote)
+        i++
+      else return i
+    }
+  }
+  return sql.length
+}
+function isQuoteStart(c: string): boolean {
+  return c === '"' || c === '\'' || c === '`' || c === '['
+}
+function splitTopLevel(sql: string): string[] {
+  const out: string[] = []
+  let begin = 0
+  let depth = 0
+  for (let i = 0; i < sql.length; i++) {
+    const c = sql[i]!
+    if (isQuoteStart(c)) {
+      i = quotedEnd(sql, i)
+    }
+    else if (c === '(') {
+      depth++
+    }
+    else if (c === ')') {
+      depth--
+    }
+    else if (c === ',' && depth === 0) {
+      out.push(sql.slice(begin, i).trim())
+      begin = i + 1
+    }
+  }
+  out.push(sql.slice(begin).trim())
+  return out
+}
 function definitions(sql: string): { parts: string[], syntax: string } {
   let cleaned = ''
   let syntax = ''
-  let quote = ''
   for (let i = 0; i < sql.length; i++) {
     const c = sql[i]!
-    if (quote) {
-      cleaned += c
-      syntax += ' '
-      if (c === quote) {
-        if (quote !== ']' && sql[i + 1] === quote) {
-          cleaned += sql[++i]!
-          syntax += ' '
-        }
-        else {
-          quote = ''
-        }
-      }
+    if (isQuoteStart(c)) {
+      const end = quotedEnd(sql, i)
+      const slice = sql.slice(i, end < sql.length ? end + 1 : sql.length)
+      cleaned += slice
+      syntax += ' '.repeat(slice.length)
+      i = end
     }
     else if (c === '-' && sql[i + 1] === '-') {
       cleaned += ' '
@@ -166,69 +198,24 @@ function definitions(sql: string): { parts: string[], syntax: string } {
     }
     else {
       cleaned += c
-      if (c === '"' || c === '\'' || c === '`' || c === '[') {
-        quote = c === '[' ? ']' : c
-        syntax += ' '
-      }
-      else {
-        syntax += c
-      }
+      syntax += c
     }
   }
-  sql = cleaned
   const start = syntax.indexOf('(')
   const end = syntax.lastIndexOf(')')
   if (start < 0 || end < start)
     fail('invalid SQLite table definition')
-  const out: string[] = []
-  let begin = start + 1
-  let depth = 0
-  quote = ''
-  for (let i = begin; i < end; i++) {
-    const c = sql[i]!
-    if (quote) {
-      if (c === quote) {
-        if (sql[i + 1] === quote)
-          i++
-        else quote = ''
-      }
-      continue
-    }
-    if (c === '"' || c === '\'' || c === '`' || c === '[') {
-      quote = c === '[' ? ']' : c
-    }
-    else if (c === '(') {
-      depth++
-    }
-    else if (c === ')') {
-      depth--
-    }
-    else if (c === ',' && depth === 0) {
-      out.push(sql.slice(begin, i).trim())
-      begin = i + 1
-    }
-  }
-  out.push(sql.slice(begin, end).trim())
-  return { parts: out, syntax }
+  return { parts: splitTopLevel(cleaned.slice(start + 1, end)), syntax }
 }
 function columnDefault(
   definition: string,
 ): { value: unknown } | { unsupported: string } {
   let depth = 0
-  let quote = ''
   let tail: string | undefined
   for (let i = 0; i < definition.length; i++) {
     const c = definition[i]!
-    if (quote) {
-      if (c === quote) {
-        if (definition[i + 1] === quote)
-          i++
-        else quote = ''
-      }
-      continue
-    }
-    if (c === '\'' || c === '"' || c === '`' || c === '[') {
-      quote = c === '[' ? ']' : c
+    if (isQuoteStart(c)) {
+      i = quotedEnd(definition, i)
     }
     else if (c === '(') {
       depth++
@@ -328,9 +315,127 @@ function columnDefinition(part: string): { name: string, rest: string } {
     fail('missing SQLite column identifier')
   return { name, rest: part.slice(name.length).trimStart() }
 }
+/** Exclusive UTF-8 byte upper bound for a string prefix; undefined when empty or all 0xFF. */
+function prefixUpperBound(bytes: Buffer): Buffer | undefined {
+  for (let i = bytes.length - 1; i >= 0; i--) {
+    if (bytes[i]! < 0xFF) {
+      const next = Buffer.from(bytes.subarray(0, i + 1))
+      next[i] = next[i]! + 1
+      return next
+    }
+  }
+  return undefined
+}
+/** Replace quoted literals and parenthesized groups with spaces (preserving offsets) for constraint scanning. */
+function stripQuotedAndParens(sql: string): string {
+  let out = ''
+  let depth = 0
+  for (let i = 0; i < sql.length; i++) {
+    const c = sql[i]!
+    if (isQuoteStart(c)) {
+      const end = quotedEnd(sql, i)
+      out += ' '.repeat(Math.min(end, sql.length - 1) - i + 1)
+      i = end
+    }
+    else if (c === '(') {
+      depth++
+      out += ' '
+    }
+    else if (c === ')') {
+      depth = Math.max(0, depth - 1)
+      out += ' '
+    }
+    else {
+      out += depth === 0 ? c : ' '
+    }
+  }
+  return out
+}
+function stripConstraintName(part: string): string {
+  const match = /^CONSTRAINT\s+/i.exec(part)
+  if (!match)
+    return part
+  return columnDefinition(part.slice(match[0].length)).rest
+}
+function extractParenGroup(sql: string): string | undefined {
+  const start = sql.indexOf('(')
+  if (start < 0)
+    return undefined
+  let depth = 0
+  for (let i = start; i < sql.length; i++) {
+    const c = sql[i]!
+    if (isQuoteStart(c)) {
+      i = quotedEnd(sql, i)
+    }
+    else if (c === '(') {
+      depth++
+    }
+    else if (c === ')') {
+      depth--
+      if (depth === 0)
+        return sql.slice(start + 1, i)
+    }
+  }
+  return undefined
+}
+function columnCollation(rest: string, top: string): string {
+  const match = /\bCOLLATE\s+/i.exec(top)
+  if (!match)
+    return 'BINARY'
+  const name = ident(rest.slice(match.index + match[0].length))
+  return name === undefined ? '' : name.toUpperCase()
+}
+function parseConstraintColumns(
+  inner: string,
+  columnMeta: ReadonlyMap<string, { name: string, isInteger: boolean, collation: string }>,
+): { columns: string[], collations: string[], itemCount: number, supported: boolean } {
+  const items = splitTopLevel(inner)
+  const columns: string[] = []
+  const collations: string[] = []
+  let supported = true
+  for (const item of items) {
+    if (!item || item.startsWith('(')) {
+      supported = false
+      continue
+    }
+    const { name, rest } = columnDefinition(item)
+    const meta = columnMeta.get(name.toLowerCase())
+    if (meta === undefined) {
+      supported = false
+      continue
+    }
+    let collation = meta.collation
+    let tail = rest
+    const collateMatch = /^COLLATE\s+/i.exec(tail)
+    if (collateMatch) {
+      const afterCollate = tail.slice(collateMatch[0].length)
+      if (!afterCollate) {
+        collation = ''
+        supported = false
+        tail = ''
+      }
+      else {
+        const parsedCollation = columnDefinition(afterCollate)
+        collation = parsedCollation.name.toUpperCase()
+        tail = parsedCollation.rest
+      }
+    }
+    columns.push(meta.name)
+    collations.push(collation)
+    if (collation !== 'BINARY' || (tail !== '' && !/^ASC$/i.test(tail)))
+      supported = false
+  }
+  return {
+    columns,
+    collations,
+    itemCount: items.length,
+    supported: supported && columns.length > 0 && columns.length === items.length,
+  }
+}
 function schema(sql: string, root: number): Table {
   const columns: string[] = []
   const defaults: ({ value: unknown } | { unsupported: string })[] = []
+  const columnMeta = new Map<string, { name: string, isInteger: boolean, collation: string }>()
   let integerKey: number | undefined
   const definition = definitions(sql)
   const parts = definition.parts
@@ -339,31 +444,84 @@ function schema(sql: string, root: number): Table {
     if (/^(?:CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN)\b/i.test(part))
       continue
     const { name, rest } = columnDefinition(part)
-    if (/^INTEGER\s+PRIMARY\s+KEY(?!\s+DESC)/i.test(rest))
+    const top = stripQuotedAndParens(rest)
+    const declared = top.split(/\b(?:CONSTRAINT|PRIMARY|NOT|NULL|UNIQUE|CHECK|DEFAULT|COLLATE|REFERENCES|GENERATED|AS)\b/i)[0]!.trim()
+    const isInteger = /^INTEGER$/i.test(declared)
+    const collation = columnCollation(rest, top)
+    if (isInteger && /\bPRIMARY\s+KEY\b(?!\s+DESC\b)/i.test(top))
       integerKey = columns.length
     columns.push(name)
     defaults.push(columnDefault(rest))
+    columnMeta.set(name.toLowerCase(), { name, isInteger, collation })
   }
-  // A table-level single INTEGER PRIMARY KEY is also a rowid alias.
-  for (const part of parts) {
-    const match = /^PRIMARY\s+KEY\s*\(\s*["`[]?(\w+)["`\]]?\s*\)$/i.exec(
-      part,
-    )
-    if (match) {
-      const index = columns.indexOf(match[1]!)
-      const definition = parts.find(p => p.startsWith(match[1]!))
-      if (index >= 0 && definition !== undefined && /^\S+\s+INTEGER\b/i.test(definition))
-        integerKey = index
+  // Parse PRIMARY KEY / UNIQUE constraints in declaration order to match sqlite_autoindex_<table>_<n>.
+  const autoindexes: (string[] | undefined)[] = []
+  const seenConstraints = new Set<string>()
+  const pushAutoindex = (
+    keyCols: readonly string[] | undefined,
+    collations: readonly string[] | undefined,
+    supported: boolean,
+  ): void => {
+    if (keyCols !== undefined && collations !== undefined) {
+      const signature = JSON.stringify(
+        keyCols.map((col, i) => [col.toLowerCase(), collations[i]!]),
+      )
+      if (seenConstraints.has(signature))
+        return
+      seenConstraints.add(signature)
     }
+    autoindexes.push(supported && keyCols !== undefined ? [...keyCols] : undefined)
   }
+  for (const part of parts) {
+    if (!/^(?:CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN)\b/i.test(part)) {
+      const { name, rest } = columnDefinition(part)
+      const meta = columnMeta.get(name.toLowerCase())!
+      const top = stripQuotedAndParens(rest)
+      for (const match of top.matchAll(/\b(PRIMARY\s+KEY(?:\s+(ASC|DESC))?|UNIQUE)\b/gi)) {
+        if (/^PRIMARY/i.test(match[1]!)) {
+          const desc = match[2]?.toUpperCase() === 'DESC'
+          if (meta.isInteger && !desc)
+            continue
+          pushAutoindex([meta.name], [meta.collation], meta.collation === 'BINARY' && !desc)
+        }
+        else {
+          pushAutoindex([meta.name], [meta.collation], meta.collation === 'BINARY')
+        }
+      }
+      continue
+    }
+    const body = stripConstraintName(part)
+    const kindMatch = /^(PRIMARY\s+KEY|UNIQUE)\s*\(/i.exec(body)
+    if (!kindMatch)
+      continue
+    const inner = extractParenGroup(body)
+    if (inner === undefined) {
+      pushAutoindex(undefined, undefined, false)
+      continue
+    }
+    const parsed = parseConstraintColumns(inner, columnMeta)
+    if (/^PRIMARY/i.test(kindMatch[1]!) && parsed.itemCount === 1 && parsed.columns.length === 1) {
+      const colName = parsed.columns[0]!
+      if (columnMeta.get(colName.toLowerCase())?.isInteger) {
+        integerKey = columns.indexOf(colName)
+        continue
+      }
+    }
+    pushAutoindex(
+      parsed.columns.length > 0 ? parsed.columns : undefined,
+      parsed.collations.length === parsed.columns.length ? parsed.collations : undefined,
+      parsed.supported,
+    )
+  }
+  const unsupported = /WITHOUT\s+ROWID|\bVIRTUAL\b|\bGENERATED\b|\bAS\s*\(/i.test(sql)
+    ? 'virtual, generated-column or WITHOUT ROWID table'
+    : undefined
   return {
     root,
     columns,
     defaults,
     ...(integerKey === undefined ? {} : { integerKey }),
-    ...(/WITHOUT\s+ROWID|\bVIRTUAL\b|\bGENERATED\b|\bAS\s*\(/i.test(sql)
-      ? { unsupported: 'virtual, generated-column or WITHOUT ROWID table' }
-      : {}),
+    ...(unsupported === undefined ? { autoindexes } : { unsupported }),
   }
 }
 /** Read-only rowid-table reader. No SQL execution, source writes, migrations or database index. */
@@ -487,6 +645,7 @@ export class SqliteReader {
     if (decoder === undefined)
       fail('unsupported SQLite text encoding')
     this.#decoder = decoder
+    const autoindexes: { name: string, table: string, root: number }[] = []
     for await (const record of this.#tree(1)) {
       const values = this.#decode(record.payload)
       if (
@@ -498,14 +657,50 @@ export class SqliteReader {
         this.tables.set(values[1], schema(values[4], values[3]))
       }
       else if (
-        values[0] === 'index'
+        this.#encoding === 1
+        && values[0] === 'index'
         && typeof values[1] === 'string'
         && typeof values[3] === 'number'
-        && typeof values[4] === 'string'
+        && values[3] > 0
       ) {
-        const index = indexDef(values[4])
-        if (index !== undefined)
-          this.#indexes.push({ root: values[3], ...index })
+        if (typeof values[4] === 'string') {
+          const index = indexDef(values[4])
+          if (index !== undefined)
+            this.#indexes.push({ root: values[3], ...index })
+        }
+        else if (values[4] === null && typeof values[2] === 'string') {
+          autoindexes.push({ name: values[1], table: values[2], root: values[3] })
+        }
+      }
+    }
+    if (this.#encoding === 1 && autoindexes.length > 0) {
+      const byTable = new Map<string, { slot: number, root: number }[]>()
+      for (const entry of autoindexes) {
+        const prefix = `sqlite_autoindex_${entry.table}_`
+        if (!entry.name.startsWith(prefix))
+          continue
+        const suffix = entry.name.slice(prefix.length)
+        if (!/^[1-9]\d*$/.test(suffix))
+          continue
+        const list = byTable.get(entry.table) ?? []
+        list.push({ slot: Number(suffix), root: entry.root })
+        byTable.set(entry.table, list)
+      }
+      for (const [tableName, entries] of byTable) {
+        const table = this.tables.get(tableName)
+        if (
+          table === undefined
+          || table.unsupported !== undefined
+          || table.autoindexes === undefined
+          || entries.length !== table.autoindexes.length
+        ) {
+          continue
+        }
+        for (const { slot, root } of entries) {
+          const columns = table.autoindexes[slot - 1]
+          if (columns !== undefined)
+            this.#indexes.push({ root, table: tableName, columns })
+        }
       }
     }
   }
@@ -731,7 +926,8 @@ export class SqliteReader {
 
   async* #indexTree(
     root: number,
-    prefix: readonly unknown[],
+    compare: (key: readonly unknown[]) => number,
+    minLength: number,
     visited: Set<number>,
     depth = 0,
   ): AsyncGenerator<number | bigint> {
@@ -771,7 +967,7 @@ export class SqliteReader {
       const mid = (low + high) >>> 1
       const cell = readCell(mid)
       const key = await readKey(cell)
-      const cmp = comparePrefix(key, prefix)
+      const cmp = compare(key)
       if (cmp < 0) {
         low = mid + 1
       }
@@ -786,27 +982,28 @@ export class SqliteReader {
       for (let i = low; i < count; i++) {
         const cell = i === low ? lowCell : readCell(i)
         const key = i === low ? lowKey! : await readKey(cell)
-        const cmp = i === low ? lowCmp : comparePrefix(key, prefix)
+        const cmp = i === low ? lowCmp : compare(key)
         yield* this.#indexTree(
           page.readUInt32BE(cell),
-          prefix,
+          compare,
+          minLength,
           visited,
           depth + 1,
         )
         if (cmp > 0)
           return
-        if (cmp === 0 && key.length > prefix.length)
+        if (cmp === 0 && key.length > minLength)
           yield key.at(-1) as number | bigint
       }
-      yield* this.#indexTree(page.readUInt32BE(h + 8), prefix, visited, depth + 1)
+      yield* this.#indexTree(page.readUInt32BE(h + 8), compare, minLength, visited, depth + 1)
       return
     }
     for (let i = low; i < count; i++) {
       const key = i === low ? lowKey! : await readKey(readCell(i))
-      const cmp = i === low ? lowCmp : comparePrefix(key, prefix)
+      const cmp = i === low ? lowCmp : compare(key)
       if (cmp > 0)
         return
-      if (cmp === 0 && key.length > prefix.length)
+      if (cmp === 0 && key.length > minLength)
         yield key.at(-1) as number | bigint
     }
   }
@@ -983,7 +1180,39 @@ export class SqliteReader {
   /** Rowids whose leading index columns equal the prefix, in index order. */
   async rowIds(index: Index, prefix: readonly unknown[]): Promise<readonly (number | bigint)[]> {
     const ids: (number | bigint)[] = []
-    for await (const id of this.#indexTree(index.root, prefix, new Set()))
+    for await (const id of this.#indexTree(index.root, key => comparePrefix(key, prefix), prefix.length, new Set()))
+      ids.push(id)
+    return ids
+  }
+
+  /** Rowids whose leading TEXT index column starts with the UTF-8 prefix, in index order. */
+  async rowIdsByPrefix(index: Index, prefix: string): Promise<readonly (number | bigint)[]> {
+    if (this.#encoding !== 1) {
+      throw new SessionError(
+        'UnsupportedSchema',
+        'prefix index seeks require UTF-8 SQLite encoding',
+      )
+    }
+    const lower = Buffer.from(prefix, 'utf8')
+    const upper = prefixUpperBound(lower)
+    const compare = (key: readonly unknown[]): number => {
+      if (key.length < 2)
+        return -1
+      const value = key[0]
+      const valueRank = rank(value)
+      if (valueRank < 2)
+        return -1
+      if (valueRank > 2)
+        return 1
+      const bytes = Buffer.from(value as string, 'utf8')
+      if (Buffer.compare(bytes, lower) < 0)
+        return -1
+      if (upper !== undefined && Buffer.compare(bytes, upper) >= 0)
+        return 1
+      return 0
+    }
+    const ids: (number | bigint)[] = []
+    for await (const id of this.#indexTree(index.root, compare, 1, new Set()))
       ids.push(id)
     return ids
   }

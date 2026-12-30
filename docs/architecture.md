@@ -222,8 +222,14 @@ File identity/size/time checks reject changing stores; this
 is not atomic isolation against an active writer.
 Scan still walks relevant table pages, while repeated opens of one path extend an in-memory
 prefix of already-validated WAL frames instead of rescanning the whole log.
-Session-scoped row reads seek the store's own plain-column ascending indexes when present and
-walk the table otherwise; no persistent index, copy or live-store cache is created.
+Session-scoped row reads seek the store's own plain-column ascending BINARY indexes when present
+(including UTF-8 rowid-table `sqlite_autoindex_<table>_<n>` entries derived from `PRIMARY KEY` and
+`UNIQUE` constraints, skipping `INTEGER PRIMARY KEY`, `DESC`, non-`BINARY` `COLLATE`, expressions,
+and `WITHOUT ROWID`) and walk the table otherwise; no persistent index, copy or live-store cache is
+created.
+`rowIdsByPrefix` performs UTF-8 byte-range seeks over leading `TEXT` index columns; modern Cursor
+reads use exact/prefix seeks on `cursorDiskKV.key` when indexed and fall back to a single table pass
+otherwise.
 Cursor ordering and OpenCode SQL sorting can buffer
 a selected session's rows, so database adapters do not promise JSONL's bounded streaming memory.
 Virtual, generated-column, encrypted and WITHOUT ROWID stores are explicitly unsupported.

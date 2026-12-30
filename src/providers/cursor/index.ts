@@ -224,17 +224,56 @@ async function openCursor(ref: SessionRef, options: ReadOptions = {}) {
     const ingest = new Ingestion('cursor')
     try {
       let row: Row | undefined
-      for await (const candidate of db.rows(
-        storage === 'modern' ? 'cursorDiskKV' : 'ItemTable',
-      )) {
-        if (
-          candidate.key
-          === (storage === 'modern'
-            ? `composerData:${id}`
-            : 'composer.composerData')
-        ) {
-          row = candidate
-          break
+      const keyIndex = storage === 'modern'
+        ? db.indexes('cursorDiskKV').find(candidate => candidate.columns[0] === 'key')
+        : undefined
+      const fetchRows = async (rowids: readonly (number | bigint)[]): Promise<Row[]> => {
+        const sorted = [...rowids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+        const found: Row[] = []
+        for (const rowid of sorted) {
+          const item = await db.rowById('cursorDiskKV', rowid)
+          if (item !== undefined)
+            found.push(item)
+        }
+        return found
+      }
+      const composerKey = `composerData:${id}`
+      const bubblePrefix = `bubbleId:${id}:`
+      const checkpointPrefix = `checkpointId:${id}:`
+      const contextPrefix = `messageRequestContext:${id}:`
+      let scannedBubbles: Row[] | undefined
+      let scannedNamespaces: Record<'checkpointId' | 'messageRequestContext', Row[]> | undefined
+      if (storage === 'modern') {
+        if (keyIndex !== undefined) {
+          const ids = await db.rowIds(keyIndex, [composerKey])
+          if (ids.length > 0) {
+            const firstId = ids.reduce((min, candidate) => (candidate < min ? candidate : min))
+            row = await db.rowById('cursorDiskKV', firstId)
+          }
+        }
+        else {
+          scannedBubbles = []
+          scannedNamespaces = { checkpointId: [], messageRequestContext: [] }
+          for await (const candidate of db.rows('cursorDiskKV')) {
+            if (typeof candidate.key !== 'string')
+              continue
+            if (row === undefined && candidate.key === composerKey)
+              row = candidate
+            else if (candidate.key.startsWith(bubblePrefix))
+              scannedBubbles.push(candidate)
+            else if (candidate.key.startsWith(checkpointPrefix))
+              scannedNamespaces.checkpointId.push(candidate)
+            else if (candidate.key.startsWith(contextPrefix))
+              scannedNamespaces.messageRequestContext.push(candidate)
+          }
+        }
+      }
+      else {
+        for await (const candidate of db.rows('ItemTable')) {
+          if (candidate.key === 'composer.composerData') {
+            row = candidate
+            break
+          }
         }
       }
       if (!row)
@@ -286,15 +325,13 @@ async function openCursor(ref: SessionRef, options: ReadOptions = {}) {
         })
       }
       if (storage === 'modern') {
-        for await (const item of db.rows('cursorDiskKV')) {
-          if (
-            typeof item.key === 'string'
-            && item.key.startsWith(`bubbleId:${id}:`)
-          ) {
-            bubbles.set(
-              item.key.slice(`bubbleId:${id}:`.length),
-              wrapped(item, item.key.slice(`bubbleId:${id}:`.length)),
-            )
+        const bubbleRows = keyIndex !== undefined
+          ? await fetchRows(await db.rowIdsByPrefix(keyIndex, bubblePrefix))
+          : scannedBubbles!
+        for (const item of bubbleRows) {
+          if (typeof item.key === 'string' && item.key.startsWith(bubblePrefix)) {
+            const bubbleId = item.key.slice(bubblePrefix.length)
+            bubbles.set(bubbleId, wrapped(item, bubbleId))
           }
         }
       }
@@ -349,16 +386,10 @@ async function openCursor(ref: SessionRef, options: ReadOptions = {}) {
         yield* ingest.drain()
       }
       if (storage === 'modern') {
-        for (const namespace of ['checkpointId', 'messageRequestContext']) {
-          const rows: Row[] = []
-          for await (const item of db.rows('cursorDiskKV')) {
-            if (
-              typeof item.key === 'string'
-              && item.key.startsWith(`${namespace}:${id}:`)
-            ) {
-              rows.push(item)
-            }
-          }
+        for (const namespace of ['checkpointId', 'messageRequestContext'] as const) {
+          const rows = keyIndex !== undefined
+            ? await fetchRows(await db.rowIdsByPrefix(keyIndex, `${namespace}:${id}:`))
+            : scannedNamespaces![namespace]
           rows.sort((a, b) => String(a.key).localeCompare(String(b.key), 'en'))
           for (const item of rows) {
             const native = {
