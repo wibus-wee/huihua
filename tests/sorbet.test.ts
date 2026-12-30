@@ -7,7 +7,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { it } from 'node:test'
 import { brotliCompressSync } from 'node:zlib'
 
-import { sessions } from '../src/index.ts'
+import type { SessionFrame } from '../src/contracts/session.ts'
+import { createUsageSummary, sessions } from '../src/index.ts'
 import { brotliChunks } from '../src/shared/platform/brotli.node.ts'
 import { assertSessionContract } from '../src/testing/index.ts'
 
@@ -511,6 +512,186 @@ void it('reads v2 indexed and v1 fallback sessions from Sorbet units.sqlite', as
     const v1 = await sessions.read(v1Ref)
     assertSessionContract(v1)
     assert.equal(v1.events.filter(e => e.type === 'user_message').length, 1)
+  }
+  finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+void it('aggregates Sorbet Pi-style usage across response, invocation, compaction, and approval facts', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'huihua-sorbet-usage-'))
+  try {
+    const unitDir = join(home, '.sorbet/units/usage-unit')
+    await mkdir(unitDir, { recursive: true })
+    const lines = [
+      unitFrame('usage-unit', 1, [
+        {
+          scope: 'unit',
+          fact: { id: 'u-1', recordedAt: '2026-12-01T10:00:00Z', schemaVersion: 1, kind: 'session.created', payload: { sessionId: 's-root', owner: 'ownerless', creationKey: 'root', origin: 'created', metadata: {} } },
+        },
+        {
+          scope: 'unit',
+          fact: { id: 'u-2', recordedAt: '2026-12-01T10:00:00Z', schemaVersion: 1, kind: 'session.created', payload: { sessionId: 's-child', owner: { session: 's-root' }, creationKey: 'child', origin: 'created', metadata: {} } },
+        },
+      ]),
+      unitFrame('usage-unit', 3, [
+        {
+          scope: 'session',
+          fact: {
+            id: 'u-3',
+            sessionId: 's-root',
+            runId: 'r-1',
+            sequence: 1,
+            cursor: 'c1',
+            recordedAt: '2026-12-01T10:00:01Z',
+            schemaVersion: 3,
+            kind: 'model.response.committed',
+            payload: {
+              messageId: 'm-1',
+              message: {
+                role: 'assistant',
+                model: 'main-model',
+                content: [{ type: 'text', text: 'hi' }],
+                usage: { input: 10, output: 5, cacheRead: 2, cacheWrite: 0, reasoning: 2, totalTokens: 17 },
+              },
+            },
+          },
+        },
+        {
+          scope: 'session',
+          fact: {
+            id: 'u-4',
+            sessionId: 's-root',
+            operationId: 'op-1',
+            sequence: 2,
+            cursor: 'c2',
+            recordedAt: '2026-12-01T10:00:02Z',
+            schemaVersion: 3,
+            kind: 'model.invocation.response.committed',
+            payload: {
+              requestId: 'req-1',
+              response: {
+                role: 'assistant',
+                model: 'bg-model',
+                content: [],
+                usage: { input: 3, output: 1, cacheRead: 0, cacheWrite: 4, cacheWrite1h: 4, totalTokens: 8 },
+              },
+            },
+          },
+        },
+        {
+          scope: 'session',
+          fact: {
+            id: 'u-5',
+            sessionId: 's-root',
+            operationId: 'op-2',
+            sequence: 3,
+            cursor: 'c3',
+            recordedAt: '2026-12-01T10:00:03Z',
+            schemaVersion: 3,
+            kind: 'compaction.model.response.committed',
+            payload: {
+              attemptId: 'cmp-1',
+              response: {
+                role: 'assistant',
+                model: 'compact-model',
+                content: [],
+                usage: { input: 6, output: 2, cacheRead: 1, cacheWrite: 0, totalTokens: 9 },
+              },
+            },
+          },
+        },
+        {
+          scope: 'session',
+          fact: {
+            id: 'u-6',
+            sessionId: 's-root',
+            runId: 'r-1',
+            sequence: 4,
+            cursor: 'c4',
+            recordedAt: '2026-12-01T10:00:04Z',
+            schemaVersion: 3,
+            kind: 'approval.reviewed',
+            payload: {
+              model: { provider: 'p', id: 'review-model' },
+              promptVersion: 'v1',
+              outcome: 'allow',
+              reason: 'safe',
+              usage: { input: 2, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 3 },
+            },
+          },
+        },
+        {
+          scope: 'session',
+          fact: {
+            id: 'u-7',
+            sessionId: 's-root',
+            runId: 'r-1',
+            sequence: 5,
+            cursor: 'c5',
+            recordedAt: '2026-12-01T10:00:05Z',
+            schemaVersion: 3,
+            kind: 'effect.succeeded',
+            payload: {
+              effectAttemptId: 'att-1',
+              result: { content: [{ type: 'text', text: 'ok' }], usage: { input: 99, output: 99, cacheRead: 0, cacheWrite: 0, totalTokens: 198 } },
+            },
+          },
+        },
+        {
+          scope: 'session',
+          fact: {
+            id: 'u-8',
+            sessionId: 's-child',
+            runId: 'r-2',
+            sequence: 6,
+            cursor: 'c6',
+            recordedAt: '2026-12-01T10:00:06Z',
+            schemaVersion: 3,
+            kind: 'model.response.committed',
+            payload: {
+              messageId: 'm-2',
+              message: {
+                role: 'assistant',
+                model: 'child-model',
+                content: [{ type: 'text', text: 'sub' }],
+                usage: { input: 4, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 6 },
+              },
+            },
+          },
+        },
+      ]),
+    ].join('\n')
+    await writeFile(join(unitDir, 'unit.jsonl'), lines)
+
+    const scan = await sessions.scan({ providers: ['sorbet'], homeDir: home })
+    const rootRef = scan.refs.find(r => r.id === 's-root')!
+    const childRef = scan.refs.find(r => r.id === 's-child')!
+    const rootFrames: SessionFrame[] = []
+    for await (const frame of (await sessions.open(rootRef)).stream())
+      rootFrames.push(frame)
+    const rootSummary = createUsageSummary([rootRef], new Map([[JSON.stringify([rootRef.provider, rootRef.source]), rootFrames]]), {
+      timeZone: 'UTC',
+      pricing: () => ({ currency: 'USD', inputPerMillion: 1, outputPerMillion: 2, cacheReadPerMillion: 0.5, cacheWritePerMillion: 1.5, cacheWrite1hPerMillion: 3 }),
+    })
+    assert.equal(rootSummary.totals.availability, 'complete')
+    assert.equal(rootSummary.totals.usageEventCount, 4)
+    assert.equal(rootSummary.totals.inputTokens, 21)
+    assert.equal(rootSummary.totals.outputTokens, 9)
+    assert.equal(rootSummary.totals.cacheReadTokens, 3)
+    assert.equal(rootSummary.totals.cacheCreationTokens, 4)
+    assert.equal(rootSummary.totals.totalTokens, 37)
+    assert.deepEqual(rootSummary.daily[0]?.modelsUsed, ['bg-model', 'compact-model', 'main-model', 'review-model'])
+    assert.equal(rootSummary.totals.costs?.[0]?.pricedEventCount, 4)
+    // 21*1 + 9*2 + 3*0.5 + 4*3 = 21 + 18 + 1.5 + 12 = 52.5 / 1e6
+    assert.ok(Math.abs((rootSummary.totals.costs?.[0]?.amount ?? 0) - 0.0000525) < 1e-12)
+
+    const childFrames: SessionFrame[] = []
+    for await (const frame of (await sessions.open(childRef)).stream())
+      childFrames.push(frame)
+    const childSummary = createUsageSummary([childRef], new Map([[JSON.stringify([childRef.provider, childRef.source]), childFrames]]), { timeZone: 'UTC' })
+    assert.equal(childSummary.totals.availability, 'partial')
+    assert.equal(childSummary.totals.totalTokens, 6)
   }
   finally {
     await rm(home, { recursive: true, force: true })

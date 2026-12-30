@@ -58,7 +58,6 @@ const SYSTEM_FACT_KINDS = new Set([
   'effect.requested',
   'effect.unknown',
   'approval.resolved',
-  'approval.reviewed',
   'permission.grant.revoked',
   'compaction.requested',
   'compaction.committed',
@@ -206,16 +205,26 @@ function createFactNormalizer(ingest: Ingestion) {
       const message = object(payload.message)
       const hasContent = typeof message.content === 'string'
         || (Array.isArray(message.content) && message.content.length > 0)
-      if (hasContent || 'usage' in message || 'metrics' in message) {
-        chatMessageEvents(ingest, payload.message, {
+      const hasUsage = 'usage' in message || 'metrics' in message
+      const model = string(message.model)
+      const messageEnvelope = {
+        ...envelope,
+        ...optional('id', string(payload.messageId) ?? string(fact.id)),
+        ...optional('timestamp', fact.recordedAt ?? message.timestamp),
+      }
+      if (hasContent) {
+        const { usage: _usage, metrics: _metrics, ...withoutUsage } = message
+        chatMessageEvents(ingest, withoutUsage, messageEnvelope)
+      }
+      if (hasUsage) {
+        ingest.emit('usage', { usage: message.usage ?? message.metrics }, {
           ...envelope,
-          ...optional('id', string(payload.messageId) ?? string(fact.id)),
+          ...optional('id', string(fact.id) ?? string(payload.messageId)),
           ...optional('timestamp', fact.recordedAt ?? message.timestamp),
-        })
+        }, optional('model', model))
       }
-      else {
+      if (!hasContent && !hasUsage)
         ingest.emit('system', { sourceType: kind, payload: fact }, envelope)
-      }
       return
     }
 
@@ -281,12 +290,29 @@ function createFactNormalizer(ingest: Ingestion) {
       return
     }
 
-    if (kind === 'model.invocation.response.committed') {
+    if (kind === 'model.invocation.response.committed' || kind === 'compaction.model.response.committed') {
       const response = object(payload.response)
-      if ('usage' in payload || 'usage' in response)
-        ingest.emit('usage', { usage: payload.usage ?? response.usage }, envelope)
-      else
+      if ('usage' in payload || 'usage' in response) {
+        const model = string(response.model) ?? string(object(payload.model).id)
+        ingest.emit('usage', { usage: payload.usage ?? response.usage }, {
+          ...envelope,
+          ...optional('timestamp', fact.recordedAt ?? response.timestamp),
+        }, optional('model', model))
+      }
+      else {
         ingest.emit('system', { sourceType: kind, payload: fact }, envelope)
+      }
+      return
+    }
+
+    if (kind === 'approval.reviewed') {
+      if ('usage' in payload && payload.usage !== undefined && payload.usage !== null) {
+        const model = string(object(payload.model).id)
+        ingest.emit('usage', { usage: payload.usage }, envelope, optional('model', model))
+      }
+      else {
+        ingest.emit('system', { sourceType: kind, payload: fact }, envelope)
+      }
       return
     }
 
