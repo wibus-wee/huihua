@@ -87,10 +87,11 @@ void it('XXH64 checksums use published vectors and chunk boundaries', () => {
   }
 })
 void it('zstandard frames stream across byte boundaries and concatenated checksummed frames', async () => {
-  assert.equal(
-    await decompress(Buffer.concat([rawFrame('hello'), rawFrame('world')])),
-    'helloworld',
-  )
+  const combined = Buffer.concat([rawFrame('hello'), rawFrame('world')])
+  assert.equal(await decompress(combined), 'helloworld')
+  const parts: Buffer[] = []
+  for await (const chunk of zstdChunks(singleChunk(combined))) parts.push(chunk)
+  assert.equal(Buffer.concat(parts).toString(), 'helloworld')
 })
 void it('truncated, corrupt-checksum, dictionary and oversized-window frames fail explicitly', async () => {
   const valid = rawFrame('hello')

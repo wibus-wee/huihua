@@ -1347,17 +1347,17 @@ void it('discovery prunes OpenCode message/part, Claude Desktop workspace, and Q
 
   const ocScan = await sessions.scan({ providers: ['opencode'], roots: { opencode: [opencode] } })
   assert.deepEqual(ocScan.refs.map(r => r.id), ['ses_ok'])
-  assert.equal(visited.some(p => p.includes('/storage/message') || p.includes('/storage/part')), false)
+  assert.equal(visited.some(p => p.startsWith(join(opencode, 'storage/message')) || p.startsWith(join(opencode, 'storage/part'))), false)
 
   visited.length = 0
   const claudeScan = await sessions.scan({ providers: ['claude'], homeDir: root })
   assert.deepEqual(claudeScan.refs.map(r => r.id), ['desktop-ok'])
-  assert.equal(visited.some(p => p.includes('node_modules')), false)
+  assert.equal(visited.some(p => p.startsWith(join(claudeDesktop, 'acct/task/local_1/node_modules'))), false)
 
   visited.length = 0
   const qwenScan = await sessions.scan({ providers: ['qwen'], homeDir: root })
   assert.deepEqual(qwenScan.refs.map(r => r.id), [qwenId])
-  assert.equal(visited.some(p => p.includes('/subagents') || p.includes('/tmp')), false)
+  assert.equal(visited.some(p => p.startsWith(join(root, '.qwen/projects/p/subagents')) || p.startsWith(join(root, '.qwen/projects/p/tmp'))), false)
 })
 
 void it('header prefilters retain unicode-escaped metadata keys and Pi leading non-session rejection', async (t) => {

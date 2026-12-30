@@ -134,8 +134,21 @@ async function* nativeZstdChunks(
   let declaredBytes = 0n
   let sourceFailed = false
 
-  const validateChunk = (chunk: Buffer): void => {
+  const validateChunk = (chunk: Buffer): Buffer[] => {
     let offset = 0
+    let sliceStart = 0
+    let slices: Buffer[] | undefined
+    const markFrameEnd = (): void => {
+      state = 'magic'
+      need = 4
+      // Split concatenated frames at their exact boundary so Node 22.15–22.18 zlib
+      // never drops trailing frames in the same input chunk.
+      if (offset < chunk.length) {
+        slices ??= []
+        slices.push(chunk.subarray(sliceStart, offset))
+        sliceStart = offset
+      }
+    }
     while (offset < chunk.length) {
       if (state === 'skip_data' || state === 'block_data' || state === 'checksum') {
         const take = Math.min(skipRemaining, chunk.length - offset)
@@ -143,8 +156,7 @@ async function* nativeZstdChunks(
         skipRemaining -= take
         if (skipRemaining === 0) {
           if (state === 'skip_data' || state === 'checksum') {
-            state = 'magic'
-            need = 4
+            markFrameEnd()
           }
           else if (lastBlock) {
             if (hasChecksum) {
@@ -152,8 +164,7 @@ async function* nativeZstdChunks(
               skipRemaining = 4
             }
             else {
-              state = 'magic'
-              need = 4
+              markFrameEnd()
             }
           }
           else {
@@ -177,7 +188,7 @@ async function* nativeZstdChunks(
         scratchLen += take
         offset += take
         if (scratchLen < need)
-          return
+          break
         data = scratch
         pos = 0
         scratchLen = 0
@@ -207,13 +218,10 @@ async function* nativeZstdChunks(
       }
       else if (state === 'skip_len') {
         skipRemaining = data.readUInt32LE(pos)
-        if (skipRemaining === 0) {
-          state = 'magic'
-          need = 4
-        }
-        else {
+        if (skipRemaining === 0)
+          markFrameEnd()
+        else
           state = 'skip_data'
-        }
       }
       else if (state === 'descriptor') {
         const descriptor = data[pos]!
@@ -297,8 +305,7 @@ async function* nativeZstdChunks(
               skipRemaining = 4
             }
             else {
-              state = 'magic'
-              need = 4
+              markFrameEnd()
             }
           }
           else {
@@ -311,6 +318,11 @@ async function* nativeZstdChunks(
         }
       }
     }
+    if (slices === undefined)
+      return [chunk]
+    if (sliceStart < chunk.length)
+      slices.push(chunk.subarray(sliceStart))
+    return slices
   }
 
   async function* validated(): AsyncGenerator<Buffer> {
@@ -330,9 +342,11 @@ async function* nativeZstdChunks(
         const chunk = next.value
         if (chunk.length === 0)
           continue
-        validateChunk(chunk)
-        bytesRead += chunk.length
-        yield chunk
+        const slices = validateChunk(chunk)
+        for (const slice of slices) {
+          bytesRead += slice.length
+          yield slice
+        }
       }
       if (state !== 'magic' || scratchLen !== 0) {
         throw new SessionError(
