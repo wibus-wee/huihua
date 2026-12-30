@@ -100,6 +100,7 @@ interface SessionAccumulator {
   current?: RawRecord
   assistant?: { record: number, id?: string, model: string } | undefined
   branches: Map<string, string>
+  devinSeen?: Map<string, string>
   embeddedModels: WeakMap<object, string> | undefined
   lastGroup?: UsageLedgerGroup
   groups: Map<string, UsageLedgerGroup>
@@ -133,7 +134,7 @@ export interface UsageLedgerPartition {
 }
 
 const noUsage = new Set(['antigravity', 'cursor', 'fx', 'grok', 'morph'])
-const noTokenContract = new Set(['acp', 'devin', 'hermes', 'droid'])
+const noTokenContract = new Set(['acp', 'hermes', 'droid'])
 const tokenKeys: readonly (keyof UsageTokenTotals)[] = ['inputTokens', 'outputTokens', 'cacheCreationTokens', 'cacheReadTokens', 'totalTokens']
 const unavailableTokens: UsageTokenTotals = { inputTokens: null, outputTokens: null, cacheCreationTokens: null, cacheReadTokens: null, totalTokens: null }
 
@@ -265,6 +266,8 @@ function sameRecordModel(provider: string, event: UsageFact, session: SessionAcc
     model ??= text(object(object(data.message).source).model)
   else if (provider === 'opencode')
     model ??= text(data.modelID) ?? text(object(data.model).id)
+  else if (provider === 'devin')
+    model ??= text(event.providerMetadata.generation_model)
   if (model === undefined && session.current?.sequence === event.record && typeof event.data.usage === 'object' && event.data.usage !== null)
     model = session.embeddedModels?.get(event.data.usage)
   if (model === undefined && session.assistant?.record === event.record && session.assistant.id === event.id)
@@ -414,6 +417,39 @@ function project(provider: string, event: UsageFact, session: SessionAccumulator
     completeScope = false
     diagnostics.add('OAR token counters have runtime-specific scopes; repeated frame counters remain partial.')
   }
+  else if (provider === 'devin') {
+    if (!('input_tokens' in value || 'output_tokens' in value || 'cache_read_tokens' in value || 'cache_creation_tokens' in value || 'context_input_tokens' in value)) {
+      diagnostics.add('No evidence-backed additive token mapping exists for this provider or usage shape.')
+      return undefined
+    }
+    input = value.input_tokens
+    output = value.output_tokens
+    read = value.cache_read_tokens
+    write = value.cache_creation_tokens
+    const inputCount = count(input, 'input', diagnostics)
+    const outputCount = count(output, 'output', diagnostics)
+    const readCount = count(read, 'cache read', diagnostics)
+    const writeCount = count(write, 'cache creation', diagnostics)
+    const contextInput = count(value.context_input_tokens, 'context_input_tokens', diagnostics)
+    const allValid = [
+      [input, inputCount],
+      [output, outputCount],
+      [read, readCount],
+      [write, writeCount],
+      [value.context_input_tokens, contextInput],
+    ].every(([raw, parsed]) => raw === undefined || raw === null || parsed !== null)
+    if (contextInput !== null && inputCount !== null && outputCount !== null && allValid) {
+      const expectedContext = knownSum([inputCount, readCount ?? 0, writeCount ?? 0], diagnostics)
+      total = knownSum([contextInput, outputCount], diagnostics)
+      if (expectedContext === null || contextInput !== expectedContext) {
+        completeScope = false
+        diagnostics.add('Devin context_input_tokens disagrees with input and cache counters; totals are partial.')
+      }
+    }
+    else if (!allValid || inputCount === null || outputCount === null || readCount === null || writeCount === null) {
+      completeScope = false
+    }
+  }
   else {
     diagnostics.add('No evidence-backed additive token mapping exists for this provider or usage shape.')
     return undefined
@@ -458,6 +494,8 @@ function identity(provider: string, event: UsageFact, session: SessionAccumulato
     const native = session.current?.sequence === event.record ? object(session.current.native) : {}
     return text(object(object(native.data).message).id)
   }
+  if (provider === 'devin')
+    return text(event.providerMetadata.message_id) ?? text(event.providerMetadata.request_id)
   return text(event.id)
 }
 function isCalendarDate(value: string): boolean {
@@ -675,8 +713,31 @@ export class UsageLedger {
     }
     if (date !== null && ((this.#options.since !== undefined && date < this.#options.since) || (this.#options.until !== undefined && date > this.#options.until)))
       return
-    session.usageEventCount += 1
     const projection = project(ref.provider, event, session)
+    const id = identity(ref.provider, event, session)
+    let devinConflict = false
+    if (ref.provider === 'devin' && id !== undefined && projection !== undefined) {
+      const signature = JSON.stringify([
+        projection.tokens.inputTokens,
+        projection.tokens.outputTokens,
+        projection.tokens.cacheCreationTokens,
+        projection.tokens.cacheReadTokens,
+        projection.tokens.totalTokens,
+        projection.model,
+      ])
+      const previous = session.devinSeen?.get(id)
+      if (previous === signature)
+        return
+      if (previous !== undefined) {
+        devinConflict = true
+        session.partial = true
+        session.diagnostics.add('Devin repeated message/request identity has conflicting token metrics; both rows were retained and totals are partial.')
+      }
+      else {
+        (session.devinSeen ??= new Map()).set(id, signature)
+      }
+    }
+    session.usageEventCount += 1
     if (projection === undefined)
       session.partial = true
     if (projection?.model === null)
@@ -685,11 +746,10 @@ export class UsageLedger {
     merge(group, projection?.tokens ?? unavailableTokens, projection === undefined || !projection.complete || projection.model === null || date === null, 1)
     if (projection !== undefined)
       this.#addCost(group, ref.provider, projection, event)
-    const id = identity(ref.provider, event, session)
     if (id !== undefined) {
       const identityKey = JSON.stringify([ref.provider, ['claude', 'codex'].includes(ref.provider) ? null : ref.source, id])
       const previous = this.#identities.get(identityKey)
-      if (previous !== undefined) {
+      if (previous !== undefined && !devinConflict) {
         for (const affected of [previous, session]) {
           affected.partial = true
           affected.diagnostics.add('Repeated response identity was retained in the token sum; distinct billable work cannot be established.')
@@ -794,6 +854,7 @@ export class UsageLedger {
     session.assistant = undefined
     session.embeddedModels = undefined
     session.branches.clear()
+    session.devinSeen?.clear()
     session.selectedDate = undefined
     session.selectedTimestamp = undefined
   }

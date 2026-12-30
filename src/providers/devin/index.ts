@@ -86,10 +86,27 @@ export const devinProvider = sqliteStoreProvider({
         ingest.unknown('devin_chat_message', binarySafe(row), 'invalid Devin chat_message JSON')
         continue
       }
-      const envelope = { id: string(object(message).message_id) ?? (typeof row.node_id === 'number' || typeof row.node_id === 'bigint' ? String(row.node_id) : row.node_id), timestamp: seconds(row.created_at)?.value }
+      const msg = object(message)
+      const meta = object(msg.metadata)
+      const envelope = { id: string(msg.message_id) ?? (typeof row.node_id === 'number' || typeof row.node_id === 'bigint' ? String(row.node_id) : row.node_id), timestamp: seconds(row.created_at)?.value }
       chatMessageEvents(ingest, message, envelope, { tool_scope: validChain ? scope(row) : `ambiguous_node:${position}`, node_id: binarySafe(row.node_id), parent_node_id: binarySafe(row.parent_node_id), ...optional('on_main_chain', validChain ? chain.has(row) : undefined) })
-      if (object(message).role === 'user') {
-        for (const image of array(object(message).images)) {
+      if (meta.metrics !== undefined && meta.metrics !== null) {
+        const usageEnvelope = {
+          id: envelope.id,
+          timestamp: string(meta.created_at) ?? envelope.timestamp,
+        }
+        ingest.emit('usage', { usage: meta.metrics }, usageEnvelope, {
+          ...optional('generation_model', string(meta.generation_model)),
+          ...optional('request_id', string(meta.request_id)),
+          ...optional('message_id', string(msg.message_id)),
+          ...optional('query_label', string(meta.query_label)),
+          ...optional('on_main_chain', validChain ? chain.has(row) : undefined),
+          node_id: binarySafe(row.node_id),
+          parent_node_id: binarySafe(row.parent_node_id),
+        })
+      }
+      if (msg.role === 'user') {
+        for (const image of array(msg.images)) {
           const media = object(image)
           ingest.emit('user_message', { content: [{ type: 'image', data: { ...optional('data', media.base64_data), metadata: media } }] }, envelope)
         }
