@@ -99,3 +99,18 @@ Two changes appear:
 
 The capture passes scan, read, snapshot, records, events and the request ledger
 after those adjustments.
+
+## Qwen Code 0.34.0 model-channel metadata
+
+The [December 29 run](https://github.com/wibus-wee/huihua/actions/runs/52532665409)
+exercised Qwen Code 0.34.0 in ACP mode (1 session, 15 records).
+Official capture facts:
+
+- One `session/update` notification with `sessionUpdate: "session_info_update"` records
+  `_meta.modelChannel` (`channelKey`, `executionId`, `at`, `success`, `ttftMs`).
+- `state` adds `_meta.channelKey` to `result.configOptions[].options[]` and
+  `result.models.availableModels[]`.
+- Unknown record counts and `PartialParse` diagnostics remain unchanged (2).
+
+Decision: preserve these fields as native evidence and record the exact 9 ungrouped and 17 grouped
+paths as optional in `acp-latest`; no reader mapping or canonical event changes.

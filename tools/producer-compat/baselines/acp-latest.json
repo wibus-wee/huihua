@@ -357,11 +357,20 @@
     "PartialParse"
   ],
   "optionalFieldPaths": [
+    "$.params.update._meta.modelChannel.at:number",
+    "$.params.update._meta.modelChannel.channelKey:string",
+    "$.params.update._meta.modelChannel.executionId:string",
+    "$.params.update._meta.modelChannel.success:boolean",
+    "$.params.update._meta.modelChannel.ttftMs:number",
+    "$.params.update._meta.modelChannel:object",
     "$.params.update.availableCommands[]._meta.isSkill:boolean",
     "$.result._meta.automaticMemory:string",
     "$.result.agentCapabilities._meta.automaticMemory.optOut:boolean",
     "$.result.agentCapabilities._meta.automaticMemory:object",
-    "$.result.models.availableModels[]._meta.channelBaseUrlDigest:string"
+    "$.result.configOptions[].options[]._meta.channelKey:string",
+    "$.result.configOptions[].options[]._meta:object",
+    "$.result.models.availableModels[]._meta.channelBaseUrlDigest:string",
+    "$.result.models.availableModels[]._meta.channelKey:string"
   ],
   "optionalGroupedFieldPaths": [
     "[\"qwen/notify/session/recency\",null,null,null,null,null,null,null]:$.jsonrpc:string",
@@ -372,10 +381,27 @@
     "[\"qwen/notify/session/recency\",null,null,null,null,null,null,null]:$.params:object",
     "[\"qwen/notify/session/recency\",null,null,null,null,null,null,null]:$:object",
     "[\"session/update\",null,null,\"available_commands_update\",null,null,null,null]:$.params.update.availableCommands[]._meta.isSkill:boolean",
+    "[\"session/update\",null,null,\"session_info_update\",null,null,null,null]:$.jsonrpc:string",
+    "[\"session/update\",null,null,\"session_info_update\",null,null,null,null]:$.method:string",
+    "[\"session/update\",null,null,\"session_info_update\",null,null,null,null]:$.params.sessionId:string",
+    "[\"session/update\",null,null,\"session_info_update\",null,null,null,null]:$.params.update._meta.modelChannel.at:number",
+    "[\"session/update\",null,null,\"session_info_update\",null,null,null,null]:$.params.update._meta.modelChannel.channelKey:string",
+    "[\"session/update\",null,null,\"session_info_update\",null,null,null,null]:$.params.update._meta.modelChannel.executionId:string",
+    "[\"session/update\",null,null,\"session_info_update\",null,null,null,null]:$.params.update._meta.modelChannel.success:boolean",
+    "[\"session/update\",null,null,\"session_info_update\",null,null,null,null]:$.params.update._meta.modelChannel.ttftMs:number",
+    "[\"session/update\",null,null,\"session_info_update\",null,null,null,null]:$.params.update._meta.modelChannel:object",
+    "[\"session/update\",null,null,\"session_info_update\",null,null,null,null]:$.params.update._meta:object",
+    "[\"session/update\",null,null,\"session_info_update\",null,null,null,null]:$.params.update.sessionUpdate:string",
+    "[\"session/update\",null,null,\"session_info_update\",null,null,null,null]:$.params.update:object",
+    "[\"session/update\",null,null,\"session_info_update\",null,null,null,null]:$.params:object",
+    "[\"session/update\",null,null,\"session_info_update\",null,null,null,null]:$:object",
     "[\"state\",null,null,null,null,null,null,null]:$.result._meta.automaticMemory:string",
     "[\"state\",null,null,null,null,null,null,null]:$.result.agentCapabilities._meta.automaticMemory.optOut:boolean",
     "[\"state\",null,null,null,null,null,null,null]:$.result.agentCapabilities._meta.automaticMemory:object",
-    "[\"state\",null,null,null,null,null,null,null]:$.result.models.availableModels[]._meta.channelBaseUrlDigest:string"
+    "[\"state\",null,null,null,null,null,null,null]:$.result.configOptions[].options[]._meta.channelKey:string",
+    "[\"state\",null,null,null,null,null,null,null]:$.result.configOptions[].options[]._meta:object",
+    "[\"state\",null,null,null,null,null,null,null]:$.result.models.availableModels[]._meta.channelBaseUrlDigest:string",
+    "[\"state\",null,null,null,null,null,null,null]:$.result.models.availableModels[]._meta.channelKey:string"
   ],
   "optionalDiagnosticRecords": {
     "qwen/notify/session/recency": "PartialParse"

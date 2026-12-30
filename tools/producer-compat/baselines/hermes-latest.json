@@ -210,7 +210,6 @@
     "[\"user\",null,null,null,null,null,null,null]:$.content:string",
     "[\"user\",null,null,null,null,null,null,null]:$.display_identity:bytes",
     "[\"user\",null,null,null,null,null,null,null]:$.display_kind:null",
-    "[\"user\",null,null,null,null,null,null,null]:$.display_metadata:null",
     "[\"user\",null,null,null,null,null,null,null]:$.display_order:number",
     "[\"user\",null,null,null,null,null,null,null]:$.effect_disposition:null",
     "[\"user\",null,null,null,null,null,null,null]:$.finish_reason:null",
@@ -238,8 +237,10 @@
     "$.chat_id:string",
     "$.chat_type:null",
     "$.chat_type:string",
+    "$.compression_count:number",
     "$.created_source:null",
     "$.created_source:string",
+    "$.display_metadata:string",
     "$.end_reason:null",
     "$.end_reason:string",
     "$.ended_at:null",
@@ -257,6 +258,7 @@
     "$.title_source:null",
     "$.title_source:string",
     "$.transcript_revision:number",
+    "$.turn_started_at:null",
     "$.user_id:null",
     "$.user_id:string"
   ],
@@ -265,6 +267,7 @@
     "[\"state\",null,null,null,null,null,null,null]:$.chat_id:string",
     "[\"state\",null,null,null,null,null,null,null]:$.chat_type:null",
     "[\"state\",null,null,null,null,null,null,null]:$.chat_type:string",
+    "[\"state\",null,null,null,null,null,null,null]:$.compression_count:number",
     "[\"state\",null,null,null,null,null,null,null]:$.created_source:null",
     "[\"state\",null,null,null,null,null,null,null]:$.created_source:string",
     "[\"state\",null,null,null,null,null,null,null]:$.end_reason:null",
@@ -284,7 +287,10 @@
     "[\"state\",null,null,null,null,null,null,null]:$.title_source:null",
     "[\"state\",null,null,null,null,null,null,null]:$.title_source:string",
     "[\"state\",null,null,null,null,null,null,null]:$.transcript_revision:number",
+    "[\"state\",null,null,null,null,null,null,null]:$.turn_started_at:null",
     "[\"state\",null,null,null,null,null,null,null]:$.user_id:null",
-    "[\"state\",null,null,null,null,null,null,null]:$.user_id:string"
+    "[\"state\",null,null,null,null,null,null,null]:$.user_id:string",
+    "[\"user\",null,null,null,null,null,null,null]:$.display_metadata:null",
+    "[\"user\",null,null,null,null,null,null,null]:$.display_metadata:string"
   ]
 }

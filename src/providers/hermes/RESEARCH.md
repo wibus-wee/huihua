@@ -154,3 +154,22 @@ The only new typed path was `project_id: null`
 on the `state` row; the previous capture omitted the column.
 The latest baseline
 accepts absence or null on that row, not another type or a new message field.
+
+## December 29: latest state columns and user display_metadata
+
+Runs [52315368073](https://github.com/wibus-wee/huihua/actions/runs/52315368073) (`03a6979`) and
+[52532665409](https://github.com/wibus-wee/huihua/actions/runs/52532665409) (`07169de`) passed
+`scan`, `read`, `snapshot`, `records` and `events` (1 session, 5 records) before stopping at the
+native baseline.
+Logged capture facts:
+
+- `state` adds `turn_started_at: null` (both runs) and `compression_count: number` (run 52532665409).
+- `user` emits `display_metadata: string` instead of `null`; `assistant` retains `null`.
+- Run 52532665409 failed evidence upload with `ENOENT` on a transient
+  `home/.hermes/backups/config/config.yaml.good.*` file, so reconciliation uses the logged drift
+  summary rather than an archived `drift-report.json`.
+
+Decision: record the three added paths and `user` `display_metadata:null` as optional in
+`hermes-latest` (retaining `$.display_metadata:null` for `assistant`), and exclude
+`home/.hermes/backups/**` from the CI evidence upload.
+No reader mapping or pinned baseline changes.

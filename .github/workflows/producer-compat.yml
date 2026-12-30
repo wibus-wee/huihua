@@ -100,6 +100,7 @@ jobs:
             !${{ runner.temp }}/huihua-live-*/home/.cache/**
             !${{ runner.temp }}/huihua-live-*/home/.hermes/installs/**
             !${{ runner.temp }}/huihua-live-*/home/.hermes/cache/**
+            !${{ runner.temp }}/huihua-live-*/home/.hermes/backups/**
           retention-days: 7
           include-hidden-files: true
       - name: Publish reading compatibility summary

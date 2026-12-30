@@ -1258,3 +1258,51 @@ No parser mapping, public API or serialized session schema changed.
 
 The 2026-12-20 index issue #184 and earlier per-lane incidents #173–#178, #181 and #182 are
 superseded by this review once the restored matrix passes.
+
+## December 29 compatibility review
+
+Runs [52315368073](https://github.com/wibus-wee/huihua/actions/runs/52315368073) (2026-12-28) and
+[52532665409](https://github.com/wibus-wee/huihua/actions/runs/52532665409) (2026-12-29) on Huihua
+`a2fc7c3d` passed every pinned lane and 27/32 covered lanes.
+All five latest-lane failures passed `scan`, `read`, `snapshot`, `records` and `events` before
+stopping at the native baseline; Hermes latest in run 52532665409 additionally failed artifact
+upload on a transient backup file after logging its baseline drift.
+No parser mapping, public API, serialized session schema, unknown ceiling or diagnostic allowance
+changed.
+
+- **acp/latest (Qwen Code 0.34.0):** adds one `session/update` `session_info_update` notification
+  carrying `_meta.modelChannel` (`channelKey`, `executionId`, `at`, `success`, `ttftMs`) plus
+  `channelKey` metadata on `state` `configOptions[].options[]._meta` and
+  `models.availableModels[]._meta`.
+  Unknown counts and `PartialParse` diagnostics remain unchanged (2).
+  The 9 ungrouped and 17 grouped paths are recorded as optional in `acp-latest`.
+- **deepseek/latest (DeepSeek Harness 0.4.0-rc.1):** omits 44 `request/header` tool-schema paths
+  under `data.header.tools[].parameters.properties.{args,meta,script}` from the default tool
+  catalog.
+  The 27-record session retains all 10 `PartialParse` diagnostics and existing unknown kinds.
+  Those 44 paths move from required to optional in `deepseek-latest` so both catalog shapes pass.
+- **hermes/latest (`03a6979` / `07169de`):** the job log for run 52532665409 records
+  `compression_count:number` and `turn_started_at:null` added on `state`, and `display_metadata`
+  changing from `null` to `string` on `user` (`assistant` retains `null`).
+  Artifact upload failed with `ENOENT` on `home/.hermes/backups/config/config.yaml.good.*`;
+  the workflow now excludes `home/.hermes/backups/**`, matching `.hermes/cache/**`.
+  Because the run 52532665409 archive was not uploaded, this reconciliation uses the logged drift
+  summary (run 52315368073 independently observed `turn_started_at:null` and the `user`
+  `display_metadata` type change).
+  The next scheduled run will confirm artifact upload and full replay.
+- **kimi/latest (2.11.1):** adds `lastPrompt`, `title` and `titleKind` strings on `state`, plus
+  `tools[].parameters.properties.timeout.minimum:number` on `llm.tools_snapshot`,
+  `tool_select.initialized` and `tools.settled` (describing the `TaskOutput` parameter schema).
+  Unknown counts and `PartialParse` diagnostics remain unchanged (10).
+  The 4 ungrouped and 6 grouped paths are optional in `kimi-latest`.
+- **openclaw/latest (2026.12.23):** adds `decoded.data.permissionNotice:string` to the
+  `openclaw.system-prompt` custom state record.
+  Unknown counts and diagnostics remain 0.
+  The path is optional in `openclaw-latest`.
+
+The downloaded synthetic captures for acp, deepseek, kimi and openclaw from run 52532665409 were
+verified directly against the updated baselines.
+Focused negative tests in `tests/december29-drift.test.ts` confirm wrong types, wrong record kinds,
+missing required paths and future fields still fail.
+Open incident issues #192 (hermes), #193 (kimi) and #194 (deepseek) are superseded once the next
+scheduled matrix passes.

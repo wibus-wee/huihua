@@ -68,3 +68,17 @@ All are additive reviewed paths; no reader mapping changes.
 exercised 2026.12.1.
 The custom state record adds 97 grouped paths under `decoded.data.tools[].parameters.properties`, describing tool inputs including attachments and voice settings.
 These are schema declarations, not tool calls or their arguments.
+
+### Latest synthetic capture: 2026.12.23
+
+The [December 29 run](https://github.com/wibus-wee/huihua/actions/runs/52532665409)
+exercised OpenClaw 2026.12.23 (1 session, 14 records, 0 diagnostics).
+Official capture facts:
+
+- The `openclaw.system-prompt` custom state record adds `decoded.data.permissionNotice: string`
+  describing the workspace permission mode text.
+- No removals, unknown records or diagnostic changes occurred.
+
+Decision: record `decoded.data.permissionNotice:string` and its `custom` grouped path as optional in
+`openclaw-latest`.
+No reader mapping or pinned baseline changes.
