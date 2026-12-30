@@ -35,6 +35,7 @@ const providers: Readonly<Record<string, () => Promise<SessionProvider>>> = {
   fx: async () => (await import('../providers/fx/index.ts')).fxProvider,
   devin: async () => (await import('../providers/devin/index.ts')).devinProvider,
   hermes: async () => (await import('../providers/hermes/index.ts')).hermesProvider,
+  sorbet: async () => (await import('../providers/sorbet/index.ts')).sorbetProvider,
 }
 
 function usage(): string {

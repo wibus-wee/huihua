@@ -18,6 +18,11 @@
     "./dist/browser/index.js"
   ],
   "imports": {
+    "#brotli": {
+      "browser": "./src/shared/platform/brotli.browser.ts",
+      "node": "./src/shared/platform/brotli.node.ts",
+      "default": "./src/shared/platform/brotli.node.ts"
+    },
     "#bytes": {
       "browser": "./src/shared/platform/bytes.browser.ts",
       "node": "./src/shared/platform/bytes.node.ts",
@@ -153,6 +158,10 @@
     "./providers/hermes": {
       "types": "./dist/providers/hermes/index.d.ts",
       "import": "./dist/providers/hermes/index.js"
+    },
+    "./providers/sorbet": {
+      "types": "./dist/providers/sorbet/index.d.ts",
+      "import": "./dist/providers/sorbet/index.js"
     }
   },
   "bin": {

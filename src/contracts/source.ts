@@ -15,6 +15,9 @@ export interface SessionSource {
     | 'devin_sqlite'
     | 'cline_json'
     | 'fx_json'
+    | 'sorbet_sqlite'
+    | 'sorbet_jsonl'
+    | 'sorbet_jsonl_sealed'
     | (string & {})
   readonly locator?: Readonly<Record<string, unknown>>
 }

@@ -49,6 +49,8 @@ Huihua is a TypeScript library for reading local session data produced by differ
 <kbd>DeepSeek Harness</kbd>
 &nbsp;
 <kbd>Droid</kbd>
+&nbsp;
+<kbd>Sorbet</kbd>
 </p>
 
 ## Installation
@@ -294,6 +296,7 @@ The [portable guide](docs/browser-portable.md) owns the gestures, limits and kno
 | Cline CLI/Desktop (`cline`)     | Version-1 manifests and adjacent messages JSON                                              | [Research](src/providers/cline/RESEARCH.md)       |
 | DeepSeek Harness (`deepseek`)   | v0–v4 immutable JSONL generations and Zstandard logs                                        | [Research](src/providers/deepseek/RESEARCH.md)    |
 | Factory Droid (`droid`)         | Legacy interactive JSONL and captured stream-json records                                   | [Research](src/providers/droid/RESEARCH.md)       |
+| Sorbet (`sorbet`)               | SQLite WAL hub (`units.sqlite`), plain `unit.jsonl` and Brotli `unit.jsonl.sealed` archives | [Research](src/providers/sorbet/RESEARCH.md)      |
 
 The linked research owns each provider's native-format evidence and limitations; the coverage
 contract owns discovery roots and mapping boundaries.

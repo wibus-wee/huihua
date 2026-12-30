@@ -33,6 +33,12 @@ export interface ReadStreamOptions {
   readonly highWaterMark: number
   readonly signal?: AbortSignal
 }
+export interface BrotliLimits {
+  readonly maxDecompressedBytes?: number
+  readonly maxCompressionRatio?: number
+  readonly ratioGraceBytes?: number
+  readonly signal?: AbortSignal
+}
 export interface FileSystemSeam {
   stat: (path: string) => Promise<StatFacts>
   identity: (path: string) => Promise<StatIdentity>

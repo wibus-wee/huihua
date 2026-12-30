@@ -29,6 +29,7 @@ export default defineConfig({
     'providers/fx/index': 'src/providers/fx/index.ts',
     'providers/devin/index': 'src/providers/devin/index.ts',
     'providers/hermes/index': 'src/providers/hermes/index.ts',
+    'providers/sorbet/index': 'src/providers/sorbet/index.ts',
   },
   format: 'esm',
   fixedExtension: false,

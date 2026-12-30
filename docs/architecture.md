@@ -16,7 +16,7 @@ control, search, indexing, memory, analytics or UI.
 | src/observe         | Disposable projections over public contracts and sibling projections; no provider import |
 | src/cli             | Built-in usage CLI: options, report schema wrapper, worker and lazy provider loading     |
 | src/ingest          | Provider-authoring kit re-exporting the bounded shared primitives and store factories    |
-| src/shared/platform | The only platform boundary: #fs, #path, #bytes, #os, #env and #crypto arms               |
+| src/shared/platform | The only platform boundary: #fs, #path, #bytes, #os, #env, #crypto and #brotli arms      |
 | src/browser         | Portable entry: mounts handed-over Blobs and exposes gesture adapters; owns no parser    |
 | src/testing         | Runner-independent evidence and ordering assertions                                      |
 
@@ -587,7 +587,7 @@ The [stream performance experiment](performance.md) compares each removed forwar
 ## Portable platform seams
 
 [src/shared/platform](../src/shared/platform) owns the only platform boundary in the package.
-Six internal specifiers (`#fs`, `#path`, `#bytes`, `#os`, `#env`, `#crypto`) are declared once in
+Seven internal specifiers (`#fs`, `#path`, `#bytes`, `#os`, `#env`, `#crypto`, `#brotli`) are declared once in
 package.json#imports and resolved per condition.
 Node arms delegate to the builtins this package always used; browser arms implement the same shapes
 over Blob, a POSIX path subset, a maintained Buffer implementation, a synthetic home, an empty
@@ -646,6 +646,7 @@ New provider IDs and source formats are additive; consumers should continue acce
 | cline       | CLINE_DATA_DIR/sessions or ~/.cline/data/sessions; <id>.json and adjacent <id>.messages.json          | Version-1 CLI/Desktop messages, metrics and surface; external paths never followed                                   |
 | deepseek    | DSH_HOME/sessions or ~/.dsh/sessions; session[.vN].jsonl[.zstd]                                       | Highest immutable generation, known v0–v4 facts; no migration or surface replay                                      |
 | droid       | ~/.factory/sessions and ~/.factory/projects; JSONL                                                    | Legacy stored messages and stream-json captures; no current private-store certification                              |
+| sorbet      | ~/.sorbet/units.sqlite and ~/.sorbet/units; unit.jsonl and unit.jsonl.sealed (Brotli)                 | Unit/session catalog, v2/v1 records, Pi-style facts; offloaded envelopes and ref batches stay raw with diagnostics   |
 
 Together with Claude, Codex, Cursor and Pi, these cover readable native formats for OAR's current harness inventory, including community Morph.
 Coverage is defined by the table and adjacent research, not by harness name alone.
