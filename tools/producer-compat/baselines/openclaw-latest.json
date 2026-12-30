@@ -665,6 +665,7 @@
   ],
   "diagnosticCodes": [],
   "optionalFieldPaths": [
+    "$.decoded.data.permissionNotice:string",
     "$.decoded.data.tools:array",
     "$.decoded.data.tools[].description:string",
     "$.decoded.data.tools[].mcpIdentity:null",
@@ -819,6 +820,7 @@
     "$.decoded.message.usage.cacheTelemetry:object"
   ],
   "optionalGroupedFieldPaths": [
+    "[\"state\",null,null,null,null,null,\"custom\",null]:$.decoded.data.permissionNotice:string",
     "[\"state\",null,null,null,null,null,\"custom\",null]:$.decoded.data.tools:array",
     "[\"state\",null,null,null,null,null,\"custom\",null]:$.decoded.data.tools[].description:string",
     "[\"state\",null,null,null,null,null,\"custom\",null]:$.decoded.data.tools[].mcpIdentity:null",

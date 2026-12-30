@@ -115,3 +115,18 @@ The latest baseline requires the 351 added record-specific field/type paths; 350
 No existing path disappeared.
 The native reply oracle still finds both assistant replies in order, and the complete capture has 14 `PartialParse` diagnostics.
 No pinned contract or reader mapping changes.
+
+## Kimi Code 2.11.1: state title fields and TaskOutput minimum
+
+The [December 29 run](https://github.com/wibus-wee/huihua/actions/runs/52532665409)
+captured Kimi Code 2.11.1 (1 session, 30 records, 10 `PartialParse` diagnostics).
+Official capture facts:
+
+- `state.json` adds `lastPrompt` (string), `title` (string) and `titleKind` (`"replaceable"`).
+- `llm.tools_snapshot`, `tool_select.initialized` and `tools.settled` include
+  `tools[].parameters.properties.timeout.minimum: number` (on the `TaskOutput` schema).
+- Unknown counts and diagnostic counts are unchanged.
+
+Decision: add those exact 4 ungrouped and 6 grouped paths as optional in `kimi-latest`.
+The reader already preserves native state records verbatim; no parser mapping or pinned baseline
+changes.

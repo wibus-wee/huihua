@@ -92,3 +92,16 @@ Ten `PartialParse` diagnostics correspond to the existing unknown record kinds, 
 The failure was a missing latest-lane baseline, not a reader mismatch.
 The latest baseline requires the observed field types and record groupings without importing the pinned lane’s optional paths.
 No reader or pinned baseline changed.
+
+## December 29: DeepSeek Harness 0.4.0-rc.1 tool catalog
+
+The [December 29 run](https://github.com/wibus-wee/huihua/actions/runs/52532665409)
+captured DeepSeek Harness 0.4.0-rc.1 (1 session, 27 records, 10 `PartialParse` diagnostics).
+Official capture facts:
+
+- `request/header` omits 44 schema paths under `data.header.tools[].parameters.properties.args`,
+  `.meta` and `.script` compared with the 0.3.0-rc.2 catalog.
+- No new field paths, unknown kinds or diagnostic changes appeared.
+
+Decision: move those 44 paths from required to optional in `deepseek-latest` so both tool-catalog
+shapes pass without modifying the reader, pinned baseline or unknown ceilings.
