@@ -1580,3 +1580,33 @@ void test('Grok accepts either resume metadata order but rejects a repeated purp
   assertGrokRequests({ requests: [request('refresh'), request('summary')] }, plan)
   assert.throws(() => assertGrokRequests({ requests: [request('summary'), request('summary')] }, plan), /missing purpose/)
 })
+
+await test('native oracle handles absent ACP _meta, Grok turn_completed without modelUsage, and Hermes session summary usage', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'huihua-native-oracle-usage-'))
+  t.after(async () => rm(root, { recursive: true, force: true }))
+
+  const acpRoot = join(root, 'acp')
+  const acpHome = join(acpRoot, 'home')
+  await mkdir(acpHome, { recursive: true })
+  const acpPath = join(acpRoot, 'session.acp.jsonl')
+  await writeFile(acpPath, `${JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'a-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } } } })}\n`)
+  const acpInv = await inventoryStore('acp', acpHome)
+  acpInv.assertRecords(await sessions.parse('acp', { path: acpPath, format: 'jsonl' }))
+
+  const grokHome = join(root, 'grok')
+  const grokDir = join(grokHome, '.grok/sessions/g-1')
+  await mkdir(grokDir, { recursive: true })
+  await writeFile(join(grokDir, 'summary.json'), JSON.stringify({ info: { id: 'g-1', cwd: '/w' } }))
+  await writeFile(join(grokDir, 'updates.jsonl'), `${JSON.stringify({ jsonrpc: '2.0', method: 'session/update', timestamp: 1798592400, params: { sessionId: 'g-1', update: { sessionUpdate: 'turn_completed', usage: { inputTokens: 10, outputTokens: 2, totalTokens: 12 } } } })}\n`)
+  const grokInv = await inventoryStore('grok', grokHome)
+  const grokScan = await sessions.scan({ providers: ['grok'], homeDir: grokHome })
+  grokInv.assertRecords(await sessions.read(grokScan.refs[0]!))
+
+  const hermesHome = join(root, 'hermes')
+  const hermesDir = join(hermesHome, '.hermes')
+  await mkdir(hermesDir, { recursive: true })
+  const hermesDb = join(hermesDir, 'state.db')
+  await writeFile(hermesDb, await readFile('fixtures/hermes/sessions.db'))
+  const hermesInv = await inventoryStore('hermes', hermesHome)
+  hermesInv.assertRecords(await sessions.parse('hermes', { path: hermesDb, format: 'hermes_sqlite', id: 'hermes-db' }))
+})

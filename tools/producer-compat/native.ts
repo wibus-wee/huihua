@@ -370,6 +370,14 @@ function assertNativeFacts(provider: string, inventory: Inventory, session: Sess
       for (const native of row.messages)
         message(record, object(native), object(native).content, object(native).model ?? (object(native).modelInfo === undefined ? undefined : object(object(native).modelInfo).id))
     }
+    else if (provider === 'hermes' && record === 0 && (typeof row.input_tokens === 'number' || typeof row.output_tokens === 'number' || typeof row.cache_read_tokens === 'number' || typeof row.cache_write_tokens === 'number')) {
+      const usage: Row = {}
+      for (const field of ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'reasoning_tokens']) {
+        if (row[field] !== undefined && row[field] !== null)
+          usage[field] = row[field]
+      }
+      usages.push({ record, usage })
+    }
     else if (provider === 'hermes' && row.role !== undefined) {
       const content = typeof row.content === 'string' && row.content.startsWith('\0json:') ? JSON.parse(row.content.slice(6)) as unknown : row.content
       message(record, row, content)
@@ -431,17 +439,23 @@ function assertNativeFacts(provider: string, inventory: Inventory, session: Sess
           message(record, { role: update.sessionUpdate === 'agent_message_chunk' ? 'assistant' : 'user' }, [object(update.content)])
         if (update.sessionUpdate === 'usage_update')
           usages.push({ record, usage: update })
-        const metaUsage = object(object(update._meta).usage)
         if (
           ['user_message_chunk', 'agent_message_chunk', 'user_message', 'agent_message'].includes(String(update.sessionUpdate))
-          && (typeof metaUsage.inputTokens === 'number' || typeof metaUsage.outputTokens === 'number' || typeof metaUsage.cachedReadTokens === 'number' || typeof metaUsage.totalTokens === 'number')
+          && update._meta !== undefined && update._meta !== null && typeof update._meta === 'object' && !Array.isArray(update._meta)
         ) {
-          usages.push({ record, usage: metaUsage })
+          const meta = object(update._meta)
+          if (meta.usage !== undefined && meta.usage !== null && typeof meta.usage === 'object' && !Array.isArray(meta.usage)) {
+            const metaUsage = object(meta.usage)
+            if (typeof metaUsage.inputTokens === 'number' || typeof metaUsage.outputTokens === 'number' || typeof metaUsage.cachedReadTokens === 'number' || typeof metaUsage.totalTokens === 'number')
+              usages.push({ record, usage: metaUsage })
+          }
         }
         if (update.sessionUpdate === 'turn_completed' && typeof update.usage === 'object' && update.usage !== null && !Array.isArray(update.usage)) {
           const usage = object(update.usage)
-          const modelUsage = object(usage.modelUsage)
-          const models = Object.values(modelUsage).filter(entry => typeof entry === 'object' && entry !== null && !Array.isArray(entry))
+          const rawModelUsage = usage.modelUsage
+          const models = rawModelUsage !== undefined && rawModelUsage !== null && typeof rawModelUsage === 'object' && !Array.isArray(rawModelUsage)
+            ? Object.values(object(rawModelUsage)).filter(entry => typeof entry === 'object' && entry !== null && !Array.isArray(entry))
+            : []
           if (models.length > 0) {
             for (const entry of models)
               usages.push({ record, usage: entry })
