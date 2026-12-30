@@ -803,6 +803,63 @@ void it('autoindex registration maps plain PRIMARY KEY and UNIQUE constraints wh
   }
 })
 
+void it('table-level PRIMARY KEY preserves NULLs on case-mismatched composite keys and deduplicates constraints by collation', async (t) => {
+  const root = await directory(t)
+  const path = join(root, 'autoindex-edges.db')
+  const db = new DatabaseSync(path)
+  db.exec(`
+    CREATE TABLE composite_case_pk(id INTEGER, b TEXT, PRIMARY KEY (id, B), UNIQUE (b));
+    INSERT INTO composite_case_pk VALUES (NULL, 'x');
+    CREATE TABLE table_rowid_case(ID INTEGER, code TEXT UNIQUE, PRIMARY KEY (id));
+    INSERT INTO table_rowid_case VALUES (NULL, 'c');
+    CREATE TABLE pk_uq_diff_collate(a TEXT PRIMARY KEY, UNIQUE (a COLLATE NOCASE));
+    CREATE TABLE pk_nocase_uq_binary(a TEXT COLLATE NOCASE PRIMARY KEY, UNIQUE (a COLLATE BINARY));
+    CREATE TABLE uq_case_collate(a TEXT COLLATE NOCASE, UNIQUE (a), UNIQUE (a COLLATE nocase));
+    CREATE TABLE uq_quoted_collate(a TEXT COLLATE "NOCASE", b TEXT, UNIQUE (a), UNIQUE (b));
+    CREATE TABLE uq_asc_desc_dedup(a TEXT, UNIQUE (a ASC), UNIQUE (a DESC));
+  `)
+  db.close()
+  const utf16Path = join(root, 'utf16-prefix.db')
+  const utf16Db = new DatabaseSync(utf16Path)
+  utf16Db.exec(`
+    PRAGMA encoding='UTF-16le';
+    CREATE TABLE t(k TEXT PRIMARY KEY, v TEXT);
+    INSERT INTO t VALUES ('abc:1', 'one');
+  `)
+  utf16Db.close()
+  const reader = await SqliteReader.open(path)
+  try {
+    const compositeRows = []
+    for await (const row of reader.rows('composite_case_pk')) compositeRows.push(row)
+    assert.deepEqual(compositeRows, [{ id: null, b: 'x' }])
+    assert.deepEqual(reader.indexes('composite_case_pk').map(i => i.columns), [['id', 'b'], ['b']])
+
+    const aliasRows = []
+    for await (const row of reader.rows('table_rowid_case')) aliasRows.push(row)
+    assert.deepEqual(aliasRows, [{ ID: 1, code: 'c' }])
+    assert.deepEqual(reader.indexes('table_rowid_case').map(i => i.columns), [['code']])
+
+    assert.deepEqual(reader.indexes('pk_uq_diff_collate').map(i => i.columns), [['a']])
+    assert.deepEqual(reader.indexes('pk_nocase_uq_binary').map(i => i.columns), [['a']])
+    assert.deepEqual(reader.indexes('uq_case_collate'), [])
+    assert.deepEqual(reader.indexes('uq_quoted_collate').map(i => i.columns), [['b']])
+    assert.deepEqual(reader.indexes('uq_asc_desc_dedup').map(i => i.columns), [['a']])
+  }
+  finally {
+    await reader.close()
+  }
+  const utf16Reader = await SqliteReader.open(utf16Path)
+  try {
+    await assert.rejects(
+      async () => utf16Reader.rowIdsByPrefix({ root: 2, table: 't', columns: ['k'] }, 'abc:'),
+      hasCode('UnsupportedSchema'),
+    )
+  }
+  finally {
+    await utf16Reader.close()
+  }
+})
+
 void it('rowIdsByPrefix matches SQLite LIKE across ASCII, multi-byte UTF-8, interior B-tree pages, and WAL rows', async (t) => {
   const path = join(await directory(t), 'prefix-oracle.db')
   const db = new DatabaseSync(path)

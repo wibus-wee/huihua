@@ -135,24 +135,55 @@ function unsigned(value: bigint): number {
     fail('oversized SQLite value')
   return Number(value)
 }
+/** Index of the closing quote token opening at `start`, or `sql.length` when unterminated. */
+function quotedEnd(sql: string, start: number): number {
+  const quote = sql[start] === '[' ? ']' : sql[start]!
+  for (let i = start + 1; i < sql.length; i++) {
+    if (sql[i] === quote) {
+      if (quote !== ']' && sql[i + 1] === quote)
+        i++
+      else return i
+    }
+  }
+  return sql.length
+}
+function isQuoteStart(c: string): boolean {
+  return c === '"' || c === '\'' || c === '`' || c === '['
+}
+function splitTopLevel(sql: string): string[] {
+  const out: string[] = []
+  let begin = 0
+  let depth = 0
+  for (let i = 0; i < sql.length; i++) {
+    const c = sql[i]!
+    if (isQuoteStart(c)) {
+      i = quotedEnd(sql, i)
+    }
+    else if (c === '(') {
+      depth++
+    }
+    else if (c === ')') {
+      depth--
+    }
+    else if (c === ',' && depth === 0) {
+      out.push(sql.slice(begin, i).trim())
+      begin = i + 1
+    }
+  }
+  out.push(sql.slice(begin).trim())
+  return out
+}
 function definitions(sql: string): { parts: string[], syntax: string } {
   let cleaned = ''
   let syntax = ''
-  let quote = ''
   for (let i = 0; i < sql.length; i++) {
     const c = sql[i]!
-    if (quote) {
-      cleaned += c
-      syntax += ' '
-      if (c === quote) {
-        if (quote !== ']' && sql[i + 1] === quote) {
-          cleaned += sql[++i]!
-          syntax += ' '
-        }
-        else {
-          quote = ''
-        }
-      }
+    if (isQuoteStart(c)) {
+      const end = quotedEnd(sql, i)
+      const slice = sql.slice(i, end < sql.length ? end + 1 : sql.length)
+      cleaned += slice
+      syntax += ' '.repeat(slice.length)
+      i = end
     }
     else if (c === '-' && sql[i + 1] === '-') {
       cleaned += ' '
@@ -167,69 +198,24 @@ function definitions(sql: string): { parts: string[], syntax: string } {
     }
     else {
       cleaned += c
-      if (c === '"' || c === '\'' || c === '`' || c === '[') {
-        quote = c === '[' ? ']' : c
-        syntax += ' '
-      }
-      else {
-        syntax += c
-      }
+      syntax += c
     }
   }
-  sql = cleaned
   const start = syntax.indexOf('(')
   const end = syntax.lastIndexOf(')')
   if (start < 0 || end < start)
     fail('invalid SQLite table definition')
-  const out: string[] = []
-  let begin = start + 1
-  let depth = 0
-  quote = ''
-  for (let i = begin; i < end; i++) {
-    const c = sql[i]!
-    if (quote) {
-      if (c === quote) {
-        if (sql[i + 1] === quote)
-          i++
-        else quote = ''
-      }
-      continue
-    }
-    if (c === '"' || c === '\'' || c === '`' || c === '[') {
-      quote = c === '[' ? ']' : c
-    }
-    else if (c === '(') {
-      depth++
-    }
-    else if (c === ')') {
-      depth--
-    }
-    else if (c === ',' && depth === 0) {
-      out.push(sql.slice(begin, i).trim())
-      begin = i + 1
-    }
-  }
-  out.push(sql.slice(begin, end).trim())
-  return { parts: out, syntax }
+  return { parts: splitTopLevel(cleaned.slice(start + 1, end)), syntax }
 }
 function columnDefault(
   definition: string,
 ): { value: unknown } | { unsupported: string } {
   let depth = 0
-  let quote = ''
   let tail: string | undefined
   for (let i = 0; i < definition.length; i++) {
     const c = definition[i]!
-    if (quote) {
-      if (c === quote) {
-        if (definition[i + 1] === quote)
-          i++
-        else quote = ''
-      }
-      continue
-    }
-    if (c === '\'' || c === '"' || c === '`' || c === '[') {
-      quote = c === '[' ? ']' : c
+    if (isQuoteStart(c)) {
+      i = quotedEnd(definition, i)
     }
     else if (c === '(') {
       depth++
@@ -340,29 +326,16 @@ function prefixUpperBound(bytes: Buffer): Buffer | undefined {
   }
   return undefined
 }
-/** Replace quoted literals and parenthesized groups with spaces for top-level constraint scanning. */
+/** Replace quoted literals and parenthesized groups with spaces (preserving offsets) for constraint scanning. */
 function stripQuotedAndParens(sql: string): string {
   let out = ''
-  let quote = ''
   let depth = 0
   for (let i = 0; i < sql.length; i++) {
     const c = sql[i]!
-    if (quote) {
-      out += ' '
-      if (c === quote) {
-        if (quote !== ']' && sql[i + 1] === quote) {
-          out += ' '
-          i++
-        }
-        else {
-          quote = ''
-        }
-      }
-      continue
-    }
-    if (c === '"' || c === '\'' || c === '`' || c === '[') {
-      quote = c === '[' ? ']' : c
-      out += ' '
+    if (isQuoteStart(c)) {
+      const end = quotedEnd(sql, i)
+      out += ' '.repeat(Math.min(end, sql.length - 1) - i + 1)
+      i = end
     }
     else if (c === '(') {
       depth++
@@ -389,19 +362,10 @@ function extractParenGroup(sql: string): string | undefined {
   if (start < 0)
     return undefined
   let depth = 0
-  let quote = ''
   for (let i = start; i < sql.length; i++) {
     const c = sql[i]!
-    if (quote) {
-      if (c === quote) {
-        if (quote !== ']' && sql[i + 1] === quote)
-          i++
-        else quote = ''
-      }
-      continue
-    }
-    if (c === '"' || c === '\'' || c === '`' || c === '[') {
-      quote = c === '[' ? ']' : c
+    if (isQuoteStart(c)) {
+      i = quotedEnd(sql, i)
     }
     else if (c === '(') {
       depth++
@@ -414,65 +378,64 @@ function extractParenGroup(sql: string): string | undefined {
   }
   return undefined
 }
-function splitTopLevel(sql: string): string[] {
-  const out: string[] = []
-  let begin = 0
-  let depth = 0
-  let quote = ''
-  for (let i = 0; i < sql.length; i++) {
-    const c = sql[i]!
-    if (quote) {
-      if (c === quote) {
-        if (quote !== ']' && sql[i + 1] === quote)
-          i++
-        else quote = ''
-      }
-      continue
-    }
-    if (c === '"' || c === '\'' || c === '`' || c === '[') {
-      quote = c === '[' ? ']' : c
-    }
-    else if (c === '(') {
-      depth++
-    }
-    else if (c === ')') {
-      depth--
-    }
-    else if (c === ',' && depth === 0) {
-      out.push(sql.slice(begin, i).trim())
-      begin = i + 1
-    }
-  }
-  out.push(sql.slice(begin).trim())
-  return out
+function columnCollation(rest: string, top: string): string {
+  const match = /\bCOLLATE\s+/i.exec(top)
+  if (!match)
+    return 'BINARY'
+  const name = ident(rest.slice(match.index + match[0].length))
+  return name === undefined ? '' : name.toUpperCase()
 }
 function parseConstraintColumns(
   inner: string,
-  columnMeta: ReadonlyMap<string, { isInteger: boolean, hasCollate: boolean }>,
-): { columns: string[], supported: boolean } {
+  columnMeta: ReadonlyMap<string, { name: string, isInteger: boolean, collation: string }>,
+): { columns: string[], collations: string[], itemCount: number, supported: boolean } {
+  const items = splitTopLevel(inner)
   const columns: string[] = []
+  const collations: string[] = []
   let supported = true
-  for (const item of splitTopLevel(inner)) {
+  for (const item of items) {
     if (!item || item.startsWith('(')) {
       supported = false
       continue
     }
     const { name, rest } = columnDefinition(item)
-    const meta = columnMeta.get(name)
+    const meta = columnMeta.get(name.toLowerCase())
     if (meta === undefined) {
       supported = false
       continue
     }
-    columns.push(name)
-    if (meta.hasCollate || (rest !== '' && !/^ASC$/i.test(rest)))
+    let collation = meta.collation
+    let tail = rest
+    const collateMatch = /^COLLATE\s+/i.exec(tail)
+    if (collateMatch) {
+      const afterCollate = tail.slice(collateMatch[0].length)
+      if (!afterCollate) {
+        collation = ''
+        supported = false
+        tail = ''
+      }
+      else {
+        const parsedCollation = columnDefinition(afterCollate)
+        collation = parsedCollation.name.toUpperCase()
+        tail = parsedCollation.rest
+      }
+    }
+    columns.push(meta.name)
+    collations.push(collation)
+    if (collation !== 'BINARY' || (tail !== '' && !/^ASC$/i.test(tail)))
       supported = false
   }
-  return { columns, supported: supported && columns.length > 0 }
+  return {
+    columns,
+    collations,
+    itemCount: items.length,
+    supported: supported && columns.length > 0 && columns.length === items.length,
+  }
 }
 function schema(sql: string, root: number): Table {
   const columns: string[] = []
   const defaults: ({ value: unknown } | { unsupported: string })[] = []
-  const columnMeta = new Map<string, { isInteger: boolean, hasCollate: boolean }>()
+  const columnMeta = new Map<string, { name: string, isInteger: boolean, collation: string }>()
   let integerKey: number | undefined
   const definition = definitions(sql)
   const parts = definition.parts
@@ -484,19 +447,25 @@ function schema(sql: string, root: number): Table {
     const top = stripQuotedAndParens(rest)
     const declared = top.split(/\b(?:CONSTRAINT|PRIMARY|NOT|NULL|UNIQUE|CHECK|DEFAULT|COLLATE|REFERENCES|GENERATED|AS)\b/i)[0]!.trim()
     const isInteger = /^INTEGER$/i.test(declared)
-    const hasCollate = /\bCOLLATE\b/i.test(top)
+    const collation = columnCollation(rest, top)
     if (isInteger && /\bPRIMARY\s+KEY\b(?!\s+DESC\b)/i.test(top))
       integerKey = columns.length
     columns.push(name)
     defaults.push(columnDefault(rest))
-    columnMeta.set(name, { isInteger, hasCollate })
+    columnMeta.set(name.toLowerCase(), { name, isInteger, collation })
   }
   // Parse PRIMARY KEY / UNIQUE constraints in declaration order to match sqlite_autoindex_<table>_<n>.
   const autoindexes: (string[] | undefined)[] = []
   const seenConstraints = new Set<string>()
-  const pushAutoindex = (keyCols: readonly string[] | undefined, supported: boolean): void => {
-    if (keyCols !== undefined) {
-      const signature = JSON.stringify(keyCols)
+  const pushAutoindex = (
+    keyCols: readonly string[] | undefined,
+    collations: readonly string[] | undefined,
+    supported: boolean,
+  ): void => {
+    if (keyCols !== undefined && collations !== undefined) {
+      const signature = JSON.stringify(
+        keyCols.map((col, i) => [col.toLowerCase(), collations[i]!]),
+      )
       if (seenConstraints.has(signature))
         return
       seenConstraints.add(signature)
@@ -506,17 +475,17 @@ function schema(sql: string, root: number): Table {
   for (const part of parts) {
     if (!/^(?:CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN)\b/i.test(part)) {
       const { name, rest } = columnDefinition(part)
-      const meta = columnMeta.get(name)!
+      const meta = columnMeta.get(name.toLowerCase())!
       const top = stripQuotedAndParens(rest)
       for (const match of top.matchAll(/\b(PRIMARY\s+KEY(?:\s+(ASC|DESC))?|UNIQUE)\b/gi)) {
         if (/^PRIMARY/i.test(match[1]!)) {
           const desc = match[2]?.toUpperCase() === 'DESC'
           if (meta.isInteger && !desc)
             continue
-          pushAutoindex([name], !meta.hasCollate && !desc)
+          pushAutoindex([meta.name], [meta.collation], meta.collation === 'BINARY' && !desc)
         }
         else {
-          pushAutoindex([name], !meta.hasCollate)
+          pushAutoindex([meta.name], [meta.collation], meta.collation === 'BINARY')
         }
       }
       continue
@@ -527,18 +496,22 @@ function schema(sql: string, root: number): Table {
       continue
     const inner = extractParenGroup(body)
     if (inner === undefined) {
-      pushAutoindex(undefined, false)
+      pushAutoindex(undefined, undefined, false)
       continue
     }
     const parsed = parseConstraintColumns(inner, columnMeta)
-    if (/^PRIMARY/i.test(kindMatch[1]!) && parsed.columns.length === 1) {
+    if (/^PRIMARY/i.test(kindMatch[1]!) && parsed.itemCount === 1 && parsed.columns.length === 1) {
       const colName = parsed.columns[0]!
-      if (columnMeta.get(colName)?.isInteger) {
+      if (columnMeta.get(colName.toLowerCase())?.isInteger) {
         integerKey = columns.indexOf(colName)
         continue
       }
     }
-    pushAutoindex(parsed.columns.length > 0 ? parsed.columns : undefined, parsed.supported)
+    pushAutoindex(
+      parsed.columns.length > 0 ? parsed.columns : undefined,
+      parsed.collations.length === parsed.columns.length ? parsed.collations : undefined,
+      parsed.supported,
+    )
   }
   const unsupported = /WITHOUT\s+ROWID|\bVIRTUAL\b|\bGENERATED\b|\bAS\s*\(/i.test(sql)
     ? 'virtual, generated-column or WITHOUT ROWID table'
@@ -1214,6 +1187,12 @@ export class SqliteReader {
 
   /** Rowids whose leading TEXT index column starts with the UTF-8 prefix, in index order. */
   async rowIdsByPrefix(index: Index, prefix: string): Promise<readonly (number | bigint)[]> {
+    if (this.#encoding !== 1) {
+      throw new SessionError(
+        'UnsupportedSchema',
+        'prefix index seeks require UTF-8 SQLite encoding',
+      )
+    }
     const lower = Buffer.from(prefix, 'utf8')
     const upper = prefixUpperBound(lower)
     const compare = (key: readonly unknown[]): number => {
