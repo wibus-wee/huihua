@@ -405,6 +405,11 @@ function assertNativeFacts(provider: string, inventory: Inventory, session: Sess
         message(record, { role: row.type === 'assistant' ? 'assistant' : 'user' }, object(row.data).text)
       if (row.kind === 'item' && row.type === 'interruption' && typeof object(row.data).partial_text === 'string')
         message(record, { role: 'assistant' }, object(row.data).partial_text)
+      if (row.kind === 'item' && row.type === 'model_call') {
+        const data = object(row.data)
+        if (typeof data.input_tokens === 'number' || typeof data.output_tokens === 'number')
+          usages.push({ record, usage: data })
+      }
     }
     else if (provider === 'fx' && row.event !== undefined) {
       const event = object(row.event)
@@ -415,6 +420,8 @@ function assertNativeFacts(provider: string, inventory: Inventory, session: Sess
         message(record, { role: kind === 'assistant' ? 'assistant' : 'user' }, data.text)
       if (kind === 'interrupted' && typeof data.partial_text === 'string')
         message(record, { role: 'assistant' }, data.partial_text)
+      if (kind === 'model_call' && (typeof data.input_tokens === 'number' || typeof data.output_tokens === 'number'))
+        usages.push({ record, usage: data })
     }
     else if (['grok', 'acp'].includes(provider)) {
       const params = row.params === undefined ? {} : object(row.params)
@@ -424,6 +431,25 @@ function assertNativeFacts(provider: string, inventory: Inventory, session: Sess
           message(record, { role: update.sessionUpdate === 'agent_message_chunk' ? 'assistant' : 'user' }, [object(update.content)])
         if (update.sessionUpdate === 'usage_update')
           usages.push({ record, usage: update })
+        const metaUsage = object(object(update._meta).usage)
+        if (
+          ['user_message_chunk', 'agent_message_chunk', 'user_message', 'agent_message'].includes(String(update.sessionUpdate))
+          && (typeof metaUsage.inputTokens === 'number' || typeof metaUsage.outputTokens === 'number' || typeof metaUsage.cachedReadTokens === 'number' || typeof metaUsage.totalTokens === 'number')
+        ) {
+          usages.push({ record, usage: metaUsage })
+        }
+        if (update.sessionUpdate === 'turn_completed' && typeof update.usage === 'object' && update.usage !== null && !Array.isArray(update.usage)) {
+          const usage = object(update.usage)
+          const modelUsage = object(usage.modelUsage)
+          const models = Object.values(modelUsage).filter(entry => typeof entry === 'object' && entry !== null && !Array.isArray(entry))
+          if (models.length > 0) {
+            for (const entry of models)
+              usages.push({ record, usage: entry })
+          }
+          else {
+            usages.push({ record, usage })
+          }
+        }
       }
       if (row.method === 'session/prompt' && Array.isArray(params.prompt))
         message(record, { role: 'user' }, params.prompt)

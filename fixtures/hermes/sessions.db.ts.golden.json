@@ -124,6 +124,23 @@
     },
     {
       "sequence": 1,
+      "record": 0,
+      "timestamp": {
+        "format": "unix_millis",
+        "value": 1700000000000
+      },
+      "providerMetadata": {
+        "usage_scope": "session_summary"
+      },
+      "type": "usage",
+      "data": {
+        "usage": {
+          "input_tokens": 3
+        }
+      }
+    },
+    {
+      "sequence": 2,
       "record": 1,
       "id": "1",
       "timestamp": {
@@ -144,7 +161,7 @@
       }
     },
     {
-      "sequence": 2,
+      "sequence": 3,
       "record": 2,
       "id": "2",
       "timestamp": {
@@ -165,7 +182,7 @@
       }
     },
     {
-      "sequence": 3,
+      "sequence": 4,
       "record": 2,
       "id": "2",
       "timestamp": {
@@ -183,7 +200,7 @@
       }
     },
     {
-      "sequence": 4,
+      "sequence": 5,
       "record": 3,
       "id": "3",
       "timestamp": {

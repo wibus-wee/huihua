@@ -65,3 +65,8 @@ owns the behavior inventory; [Dependency and ingestion decisions](../../../docs/
 and [Reading and streaming](../../../docs/architecture.md#reading-and-streaming) own ingestion and read-only boundaries.
 This research file owns provider-native compatibility evidence.
 The adjacent TypeScript implementation and shared compatibility fixtures are the maintained sources of truth.
+
+## Token usage evidence (2026-12-30)
+
+- Third-party compatibility reference ([`yetone/magpie` `cursor.go`](https://github.com/yetone/magpie/blob/main/internal/sessions/cursor.go)) confirms Cursor requests are billed server-side and local session stores expose no token counts.
+- Decision: keep Cursor unavailable for token usage reporting; do not invent token estimates.

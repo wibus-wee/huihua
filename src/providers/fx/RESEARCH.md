@@ -196,3 +196,8 @@ Like `toolbox_menu`, `sent_rules` stays unknown evidence with one
 The model-call additions are writer telemetry preserved in existing raw
 payloads. `fx-latest` records the exact typed paths, unknown ceiling and
 diagnostic binding; no reader mapping changes.
+
+## Token usage evidence (2026-12-30)
+
+- Checked-in fixtures (`fixtures/fx/tool-v2/log.jsonl`) and reviewed compatibility baselines (`fx-latest.json`) show `model_call` items carry `input_tokens`, `output_tokens`, `model`, and `generation_id`, while `set key="usage"` and `turn_end.token_progress` carry running/estimated snapshots.
+- Decision: emit `usage` only for `model_call` records with numeric `input_tokens` or `output_tokens`, keep running/progress snapshots as `system`, and aggregate in `UsageLedger` as `partial`.

@@ -58,7 +58,18 @@ const sqlite = sqliteStoreProvider({
   table: 'messages',
   columns: ['id', 'session_id', 'role', 'content'],
   metadata,
-  normalize(ingest, rows, _session, ref, options) {
+  normalize(ingest, rows, session, ref, options) {
+    if (typeof session.input_tokens === 'number' || typeof session.output_tokens === 'number' || typeof session.cache_read_tokens === 'number' || typeof session.cache_write_tokens === 'number') {
+      ingest.emit('usage', {
+        usage: {
+          ...optional('input_tokens', session.input_tokens),
+          ...optional('output_tokens', session.output_tokens),
+          ...optional('cache_read_tokens', session.cache_read_tokens),
+          ...optional('cache_write_tokens', session.cache_write_tokens),
+          ...optional('reasoning_tokens', session.reasoning_tokens),
+        },
+      }, { timestamp: seconds(session.last_activity_at ?? session.ended_at ?? session.started_at)?.value }, { usage_scope: 'session_summary', ...optional('model', string(session.model)) })
+    }
     rows.sort((a, b) => {
       const left = a.id
       const right = b.id

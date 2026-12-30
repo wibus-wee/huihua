@@ -78,13 +78,21 @@ const jsonl = jsonlProvider({
       if (typeof v.thinking === 'string')
         ingest.emit('reasoning', { text: v.thinking }, envelope, evidence)
       if ('content' in v)
-        ingest.emit('assistant_message', { content: contentBlocks(v.content) }, envelope, evidence)
+        ingest.emit('assistant_message', { content: contentBlocks(v.content), ...optional('model', string(v.model)) }, envelope, evidence)
       for (const call of array(v.tool_calls)) {
         const c = object(call)
         if (typeof c.name === 'string')
           ingest.emit('tool_call', { ...optional('callId', string(c.id)), toolName: c.name, arguments: c.args ?? null }, envelope, evidence)
         else
           ingest.unknown('antigravity_tool_call', call, undefined, envelope, evidence)
+      }
+      if (typeof v.input_tokens === 'number' || typeof v.output_tokens === 'number' || typeof v.cache_read_tokens === 'number') {
+        ingest.emit('usage', { usage: {
+          ...optional('input_tokens', v.input_tokens),
+          ...optional('output_tokens', v.output_tokens),
+          ...optional('cache_read_tokens', v.cache_read_tokens),
+          ...optional('model', string(v.model)),
+        } }, envelope, { ...evidence, ...optional('model', string(v.model)) })
       }
     }
     else if (['RUN_COMMAND', 'VIEW_FILE', 'LIST_DIRECTORY', 'CODE_ACTION', 'SEARCH_WEB', 'GREP_SEARCH'].includes(type)) {

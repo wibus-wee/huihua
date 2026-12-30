@@ -41,6 +41,19 @@ export const droidProvider = jsonlProvider({
       if ('usage' in v)
         ingest.emit('usage', { usage: v.usage })
     }
+    else if (type === 'agent_turn_figures') {
+      const tokenUsage = object(object(v.figures).tokenUsage)
+      const byModel = object(tokenUsage.byModel)
+      const models = Object.entries(byModel).filter(([, entry]) => typeof entry === 'object' && entry !== null && !Array.isArray(entry))
+      if (models.length > 0) {
+        for (const [modelName, entry] of models)
+          ingest.emit('usage', { usage: entry }, v, { model: modelName, usage_scope: 'turn_figures' })
+      }
+      else if (typeof tokenUsage.inputTokens === 'number' || typeof tokenUsage.outputTokens === 'number') {
+        ingest.emit('usage', { usage: tokenUsage }, v, { usage_scope: 'turn_figures' })
+      }
+      ingest.emit('system', { sourceType: type, payload: native })
+    }
     else if (type === 'error') {
       ingest.emit('error', { ...optional('message', string(v.message)), details: native })
     }

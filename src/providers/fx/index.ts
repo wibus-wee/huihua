@@ -131,6 +131,9 @@ function conversation(ingest: Ingestion, native: unknown, evidenceNative: unknow
   // fx 0.0.17 journals per-call telemetry and the injected context block as items.
   // They are not conversation turns; preserve the full payload as system evidence.
   else if (kind === 'model_call' || kind === 'runtime_context' || kind === 'tool_running' || kind === 'recovery') {
+    if (kind === 'model_call' && (typeof data.input_tokens === 'number' || typeof data.output_tokens === 'number')) {
+      ingest.emit('usage', { usage: data }, { ...envelope, ...optional('id', string(data.generation_id)) }, { ...evidence, ...optional('model', string(data.model)) })
+    }
     ingest.emit('system', { sourceType: kind, payload: event[kind] }, envelope, evidence)
   }
   else {

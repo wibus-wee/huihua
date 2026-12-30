@@ -1026,3 +1026,111 @@ void it('Devin conflicting clones, null inputs, context mismatches and missing I
   assert.ok(diagnostics.some(d => d.includes('context_input_tokens disagrees')))
   assert.ok(diagnostics.some(d => d.includes('Response identity is absent')))
 })
+
+void it('reports token usage for Antigravity, Grok, fx, Droid, Hermes, and ACP _meta.usage while keeping ACP usage_update excluded', async () => {
+  const agy = await sessions.parse('antigravity', {
+    jsonl: JSON.stringify({
+      step_index: 1,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: '2026-12-30T01:00:00Z',
+      model: 'gemini-4-neon',
+      input_tokens: 100,
+      cache_read_tokens: 50,
+      output_tokens: 20,
+      content: 'ok',
+    }),
+  })
+  const agyReport = createUsageReport([agy], new Map([[key(agy), framesOf(agy)]]), { providerIds: ['antigravity'], timeZone: 'UTC' })
+  assert.equal(agyReport.totals.inputTokens, 100)
+  assert.equal(agyReport.totals.cacheReadTokens, 50)
+  assert.equal(agyReport.totals.outputTokens, 20)
+  assert.equal(agyReport.totals.totalTokens, 170)
+  assert.deepEqual(agyReport.daily[0]?.modelsUsed, ['gemini-4-neon'])
+
+  const grok = await sessions.parse('grok', {
+    jsonl: JSON.stringify({
+      method: 'session/update',
+      timestamp: 1798592400,
+      params: {
+        sessionId: 'g-1',
+        update: {
+          sessionUpdate: 'turn_completed',
+          usage: {
+            inputTokens: 120,
+            outputTokens: 30,
+            cachedReadTokens: 40,
+            cacheCreationTokens: 10,
+            totalTokens: 150,
+            modelUsage: {
+              'grok-a': { inputTokens: 80, outputTokens: 20, cachedReadTokens: 30, cacheCreationTokens: 5, totalTokens: 100 },
+              'grok-b': { inputTokens: 40, outputTokens: 10, cachedReadTokens: 10, cacheCreationTokens: 5, totalTokens: 50 },
+            },
+          },
+        },
+      },
+    }),
+  })
+  const grokReport = createUsageReport([grok], new Map([[key(grok), framesOf(grok)]]), { providerIds: ['grok'], timeZone: 'UTC' })
+  assert.equal(grokReport.totals.availability, 'partial')
+  assert.equal(grokReport.totals.inputTokens, 120)
+  assert.equal(grokReport.totals.outputTokens, 30)
+  assert.equal(grokReport.totals.cacheReadTokens, 40)
+  assert.equal(grokReport.totals.cacheCreationTokens, 10)
+  assert.equal(grokReport.totals.totalTokens, 150)
+  assert.deepEqual(grokReport.daily[0]?.modelsUsed, ['grok-a', 'grok-b'])
+
+  const fx = await sessions.parse('fx', { path: resolve('fixtures/fx/tool-v2/log.jsonl'), format: 'jsonl' })
+  const fxReport = createUsageReport([fx], new Map([[key(fx), framesOf(fx)]]), { providerIds: ['fx'], timeZone: 'UTC' })
+  assert.equal(fxReport.totals.availability, 'partial')
+  assert.equal(fxReport.totals.inputTokens, 1)
+  assert.equal(fxReport.totals.outputTokens, 2)
+  assert.equal(fxReport.totals.totalTokens, 3)
+  assert.deepEqual(fxReport.daily[0]?.modelsUsed, ['gpt-test'])
+
+  const droid = await sessions.parse('droid', {
+    jsonl: JSON.stringify({
+      type: 'agent_turn_figures',
+      timestamp: '2026-12-30T01:00:00Z',
+      figures: {
+        tokenUsage: {
+          inputTokens: 10,
+          outputTokens: 5,
+          cacheReadTokens: 2,
+          cacheCreationTokens: 3,
+          byModel: { 'droid-m': { inputTokens: 10, outputTokens: 5, cacheReadTokens: 2, cacheCreationTokens: 3 } },
+        },
+        childTokenUsage: { inputTokens: 99, outputTokens: 99, cacheReadTokens: 0, cacheCreationTokens: 0 },
+      },
+    }),
+  })
+  const droidReport = createUsageReport([droid], new Map([[key(droid), framesOf(droid)]]), { providerIds: ['droid'], timeZone: 'UTC' })
+  assert.equal(droidReport.totals.availability, 'partial')
+  assert.equal(droidReport.totals.inputTokens, 10)
+  assert.equal(droidReport.totals.outputTokens, 5)
+  assert.equal(droidReport.totals.cacheReadTokens, 2)
+  assert.equal(droidReport.totals.cacheCreationTokens, 3)
+  assert.equal(droidReport.totals.totalTokens, 20)
+  assert.deepEqual(droidReport.daily[0]?.modelsUsed, ['droid-m'])
+
+  const hermes = await sessions.parse('hermes', { path: resolve('fixtures/hermes/sessions.db'), format: 'hermes_sqlite', id: 'hermes-db' })
+  const hermesReport = createUsageReport([hermes], new Map([[key(hermes), framesOf(hermes)]]), { providerIds: ['hermes'], timeZone: 'UTC' })
+  assert.equal(hermesReport.totals.availability, 'partial')
+  assert.equal(hermesReport.totals.inputTokens, 3)
+  assert.equal(hermesReport.totals.totalTokens, 3)
+
+  const acp = await sessions.parse('acp', {
+    jsonl: [
+      JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'a-1', update: { sessionUpdate: 'usage_update', used: 50, size: 100 } } }),
+      JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'a-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' }, _meta: { modelId: 'acp-m', usage: { inputTokens: 12, outputTokens: 8, cachedReadTokens: 4, totalTokens: 20 } } } } }),
+    ].join('\n'),
+  })
+  const acpReport = createUsageReport([acp], new Map([[key(acp), framesOf(acp)]]), { providerIds: ['acp'], timeZone: 'UTC' })
+  assert.equal(acpReport.totals.availability, 'partial')
+  assert.equal(acpReport.totals.inputTokens, 12)
+  assert.equal(acpReport.totals.outputTokens, 8)
+  assert.equal(acpReport.totals.cacheReadTokens, 4)
+  assert.equal(acpReport.totals.totalTokens, 20)
+  assert.deepEqual(acpReport.daily[0]?.modelsUsed, ['acp-m'])
+})

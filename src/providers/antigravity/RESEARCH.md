@@ -28,3 +28,9 @@ The separate pinned JSONL captures validate recorded CLI facts, not every server
 Use the OAR or ACP provider for protocol recordings of the packaged server.
 
 The codec dependency decision, installation cost and alternatives are owned by [architecture](../../../docs/architecture.md#dependency-and-ingestion-decisions).
+
+## Token usage evidence (2026-12-30)
+
+- Third-party compatibility reference ([`yetone/magpie` `calls_agy.go`](https://github.com/yetone/magpie/blob/main/internal/sessions/calls_agy.go)) and local CLI `transcript.jsonl` / `transcript_full.jsonl` observations confirm `PLANNER_RESPONSE` rows record `input_tokens`, `cache_read_tokens`, `output_tokens`, and `model`.
+- `input_tokens` excludes `cache_read_tokens`, and `output_tokens` includes thoughts; older transcripts omit token fields.
+- Decision: emit `usage` on `PLANNER_RESPONSE` rows with numeric token fields (and `providerMetadata.model`) and aggregate them with additional cache-read semantics in `UsageLedger`.

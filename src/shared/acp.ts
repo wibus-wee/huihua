@@ -82,6 +82,15 @@ export function acpEvents(ingest: Ingestion, native: unknown, at?: Timestamp): v
     else {
       ingest.emit('system', { sourceType: type, payload: update }, envelope, evidence)
     }
+    const metaUsage = object(object(update._meta).usage)
+    if (
+      typeof metaUsage.inputTokens === 'number'
+      || typeof metaUsage.outputTokens === 'number'
+      || typeof metaUsage.cachedReadTokens === 'number'
+      || typeof metaUsage.totalTokens === 'number'
+    ) {
+      ingest.emit('usage', { usage: metaUsage }, envelope, { ...evidence, acp_meta_usage: true, ...optional('model', string(object(update._meta).modelId) ?? string(object(update._meta).model)) })
+    }
   }
   else if (type === 'agent_thought_chunk' || type === 'agent_thought') {
     const blocks = contentBlocks(update.content)
@@ -116,6 +125,19 @@ export function acpEvents(ingest: Ingestion, native: unknown, at?: Timestamp): v
   }
   else if (type === 'usage_update') {
     ingest.emit('usage', { usage: update }, envelope, evidence)
+  }
+  else if (type === 'turn_completed' && typeof update.usage === 'object' && update.usage !== null && !Array.isArray(update.usage)) {
+    const usage = object(update.usage)
+    const modelUsage = object(usage.modelUsage)
+    const models = Object.entries(modelUsage).filter(([, entry]) => typeof entry === 'object' && entry !== null && !Array.isArray(entry))
+    if (models.length > 0) {
+      for (const [modelName, entry] of models)
+        ingest.emit('usage', { usage: entry }, envelope, { ...evidence, turn_scope: 'turn_completed', model: modelName })
+    }
+    else {
+      ingest.emit('usage', { usage }, envelope, { ...evidence, turn_scope: 'turn_completed' })
+    }
+    ingest.emit('system', { sourceType: type, payload: update }, envelope, evidence)
   }
   else if (type !== undefined && ['plan', 'plan_update', 'state_update', 'terminal_update', 'terminal_output_chunk', 'available_commands_update', 'current_mode_update', 'config_option_update', 'session_info_update'].includes(type)) {
     ingest.emit('system', { sourceType: type, payload: update }, envelope, evidence)

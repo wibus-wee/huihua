@@ -105,3 +105,9 @@ All other requests remain ordered.
 [Run 47040554790](https://github.com/wibus-wee/huihua/actions/runs/47040554790)
 recorded eight native rows with 1.0.100, including numeric `timestamp_us`.
 The latest baseline retains the three existing partial-parse diagnostics.
+
+## Token usage evidence (2026-12-30)
+
+- Reviewed compatibility baselines (`grok-latest.json`) show `_x.ai/session/update` `turn_completed` carries `usage.{inputTokens, outputTokens, cachedReadTokens, cacheCreationTokens, reasoningTokens, totalTokens, modelUsage}`.
+- Third-party compatibility reference ([`yetone/magpie` `grok.go`](https://github.com/yetone/magpie/blob/main/internal/sessions/grok.go)) subtracts `cachedReadTokens` and `cacheCreationTokens` from `inputTokens` (subset semantics).
+- Decision: emit per-model `usage` events from `modelUsage` when present (otherwise top-level `usage`) in `src/shared/acp.ts`, and project them in `UsageLedger` with subset cache semantics and `partial` availability.

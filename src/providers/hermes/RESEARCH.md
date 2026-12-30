@@ -173,3 +173,8 @@ Decision: record the three added paths and `user` `display_metadata:null` as opt
 `hermes-latest` (retaining `$.display_metadata:null` for `assistant`), and exclude
 `home/.hermes/backups/**` from the CI evidence upload.
 No reader mapping or pinned baseline changes.
+
+## Token usage evidence (2026-12-30)
+
+- Reviewed compatibility baselines (`hermes-latest.json`), `fixtures/hermes/sessions.sql`, and third-party compatibility reference ([`yetone/magpie` `hermes.go`](https://github.com/yetone/magpie/blob/main/internal/sessions/hermes.go)) confirm `sessions` rows carry `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, and `reasoning_tokens`.
+- Decision: emit a `usage` event on the `sessions` metadata record when numeric token columns exist, and project `hermes` in `UsageLedger` with additional-cache semantics marked `partial`.

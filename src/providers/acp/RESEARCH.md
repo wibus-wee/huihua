@@ -114,3 +114,9 @@ Official capture facts:
 
 Decision: preserve these fields as native evidence and record the exact 9 ungrouped and 17 grouped
 paths as optional in `acp-latest`; no reader mapping or canonical event changes.
+
+## Extension `_meta.usage` evidence (2026-12-30)
+
+- Reviewed compatibility baselines (`acp-latest.json`) show `agent_message_chunk` can carry server-specific `_meta.usage.{inputTokens, outputTokens, cachedReadTokens, totalTokens}`.
+- Standard `usage_update` (`used`/`size`) remains context capacity and is excluded from additive token totals.
+- Decision: emit `usage` with `providerMetadata.acp_meta_usage: true` when `_meta.usage` contains numeric token counters, and project it in `UsageLedger` as `partial`.

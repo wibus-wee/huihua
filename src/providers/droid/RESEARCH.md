@@ -70,3 +70,9 @@ Do not synthesize usage or tool facts from
 this summarized telemetry.
 All read surfaces already passed before the
 baseline check.
+
+## Token usage evidence (2026-12-30)
+
+- Reviewed compatibility baselines (`droid-latest.json`) show `agent_turn_figures` carries `figures.tokenUsage.{inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, thinkingTokens, byModel}` alongside `childTokenUsage`.
+- Third-party compatibility reference ([`yetone/magpie` `calls_droid.go`](https://github.com/yetone/magpie/blob/main/internal/sessions/calls_droid.go)) documents cache counters as additional (outside `inputTokens`) and output including thinking.
+- Decision: emit per-model `usage` events from `figures.tokenUsage.byModel` (excluding `childTokenUsage` to avoid overlap with subagent transcripts) and aggregate as `partial` until turn vs cumulative scope is certified.

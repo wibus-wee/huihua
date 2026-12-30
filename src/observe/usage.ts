@@ -133,8 +133,8 @@ export interface UsageLedgerPartition {
   readonly identities: readonly (readonly [string, string])[]
 }
 
-const noUsage = new Set(['antigravity', 'cursor', 'fx', 'grok', 'morph'])
-const noTokenContract = new Set(['acp', 'hermes', 'droid'])
+const noUsage = new Set(['cursor', 'morph'])
+const noTokenContract = new Set<string>()
 const tokenKeys: readonly (keyof UsageTokenTotals)[] = ['inputTokens', 'outputTokens', 'cacheCreationTokens', 'cacheReadTokens', 'totalTokens']
 const unavailableTokens: UsageTokenTotals = { inputTokens: null, outputTokens: null, cacheCreationTokens: null, cacheReadTokens: null, totalTokens: null }
 
@@ -417,6 +417,63 @@ function project(provider: string, event: UsageFact, session: SessionAccumulator
     completeScope = false
     diagnostics.add('OAR token counters have runtime-specific scopes; repeated frame counters remain partial.')
   }
+  else if (provider === 'antigravity') {
+    input = value.input_tokens
+    output = value.output_tokens
+    read = value.cache_read_tokens
+    cacheAdditional = true
+  }
+  else if (provider === 'grok') {
+    input = value.inputTokens
+    output = value.outputTokens
+    read = value.cachedReadTokens
+    write = value.cacheCreationTokens
+    total = value.totalTokens
+    cacheAdditional = false
+    completeScope = false
+    diagnostics.add('Grok turn_completed usage aggregates model calls per turn; reasoning overlap is not universally established.')
+  }
+  else if (provider === 'fx') {
+    input = value.input_tokens
+    output = value.output_tokens
+    read = value.cache_read_tokens
+    write = value.cache_write_tokens
+    cacheAdditional = false
+    completeScope = false
+    diagnostics.add('fx model_call usage omits cache counters or subset semantics; totals remain partial.')
+  }
+  else if (provider === 'droid') {
+    input = value.inputTokens
+    output = value.outputTokens
+    read = value.cacheReadTokens
+    write = value.cacheCreationTokens
+    cacheAdditional = true
+    completeScope = false
+    diagnostics.add('Droid turn-figure token usage scope (per-turn vs cumulative) is not universally certified; totals remain partial.')
+  }
+  else if (provider === 'hermes') {
+    input = value.input_tokens ?? value.inputTokens
+    output = value.output_tokens ?? value.outputTokens
+    read = value.cache_read_tokens ?? value.cacheReadTokens
+    write = value.cache_write_tokens ?? value.cacheWriteTokens
+    total = value.totalTokens
+    cacheAdditional = true
+    completeScope = false
+    diagnostics.add('Hermes session/message usage scope and cache semantics are not universally certified; totals remain partial.')
+  }
+  else if (provider === 'acp') {
+    if (event.providerMetadata.acp_meta_usage !== true) {
+      diagnostics.add('ACP usage_update reports context capacity, not additive token usage.')
+      return undefined
+    }
+    input = value.inputTokens
+    output = value.outputTokens
+    read = value.cachedReadTokens
+    total = value.totalTokens
+    cacheAdditional = false
+    completeScope = false
+    diagnostics.add('ACP _meta.usage is a server-specific extension; totals remain partial.')
+  }
   else if (provider === 'devin') {
     if (!('input_tokens' in value || 'output_tokens' in value || 'cache_read_tokens' in value || 'cache_creation_tokens' in value || 'context_input_tokens' in value)) {
       diagnostics.add('No evidence-backed additive token mapping exists for this provider or usage shape.')
@@ -459,14 +516,18 @@ function project(provider: string, event: UsageFact, session: SessionAccumulator
   const cacheCreationTokens = count(write, 'cache creation', diagnostics)
   const cacheReadTokens = count(read, 'cache read', diagnostics)
   const nativeTotal = count(total, 'total', diagnostics)
-  const components = cacheAdditional ? [inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens] : [inputTokens, outputTokens]
+  const components = cacheAdditional
+    ? provider === 'antigravity'
+      ? [inputTokens, outputTokens, cacheReadTokens]
+      : [inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens]
+    : [inputTokens, outputTokens]
   const componentSum = knownSum(components, diagnostics)
   let complete = completeScope && (nativeTotal !== null || (componentSum !== null && components.every(value => value !== null)))
   if (completeScope && nativeTotal !== null && components.every(value => value !== null) && nativeTotal !== componentSum && provider !== 'qwen') {
     diagnostics.add('Native total disagrees with mapped components; the native total is retained and completeness is partial.')
     complete = false
   }
-  if (['codex', 'qwen'].includes(provider) && inputTokens !== null && cacheReadTokens !== null && cacheReadTokens > inputTokens) {
+  if (['codex', 'qwen', 'grok'].includes(provider) && inputTokens !== null && cacheReadTokens !== null && cacheReadTokens > inputTokens) {
     diagnostics.add('Cached input exceeds input tokens; subset semantics are inconsistent.')
     complete = false
   }
