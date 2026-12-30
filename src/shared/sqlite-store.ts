@@ -1,6 +1,6 @@
 import { SessionError } from '../contracts/diagnostic.ts'
 import type { ReadOptions, ScanEvent, ScanOptions } from '../contracts/provider.ts'
-import type { Session, SessionFrame, SessionRef } from '../contracts/session.ts'
+import type { FrameConsumer, FrameSelection, Session, SessionFrame, SessionRef } from '../contracts/session.ts'
 import { Ingestion, openFrom } from './ingestion.ts'
 import { exists, files, positiveLimit } from './paths.ts'
 import { scanSource } from './scan.ts'
@@ -27,7 +27,7 @@ export function sqliteStoreProvider(adapter: {
     if (!db.columns(sessionTable).includes(sessionKey) || !adapter.columns.every(column => db.columns(adapter.table).includes(column)))
       throw new SessionError('UnsupportedSchema', `unsupported ${adapter.id} ${sessionTable}/${adapter.table} schema`)
   }
-  async function* stream(ref: SessionRef, options: ReadOptions): AsyncGenerator<SessionFrame> {
+  async function* stream(ref: SessionRef, options: ReadOptions, selection?: FrameSelection): AsyncGenerator<SessionFrame> {
     const id = ref.source.locator?.id
     if (typeof id !== 'string')
       throw new SessionError('UnsupportedSchema', `${adapter.id} database requires locator.id`)
@@ -41,7 +41,7 @@ export function sqliteStoreProvider(adapter: {
       }
       if (!selected)
         throw new SessionError('SessionNotFound', `${adapter.id} session ${id} was not found`)
-      const ingest = new Ingestion(adapter.id)
+      const ingest = new Ingestion(adapter.id, selection)
       ingest.record(binarySafe(selected), { path: ref.source.path, table: sessionTable, key: id })
       const { id: nativeId, ...facts } = adapter.metadata(selected)
       ingest.patch({ ...facts, ...optional('id', ref.metadata.id_origin === 'caller' ? undefined : nativeId), ...optional('metadata', ref.metadata.id_origin === 'caller' ? { ...facts.metadata, id_origin: 'caller' } : facts.metadata) })
@@ -64,7 +64,18 @@ export function sqliteStoreProvider(adapter: {
       throw new SessionError('ProviderNotFound', `expected ${adapter.id}, got ${ref.provider}`)
     if (ref.source.format !== adapter.format)
       throw new SessionError('UnsupportedSchema', `unsupported ${adapter.id} source format ${ref.source.format}`)
-    return openFrom(ref, () => stream(ref, options), 'buffered')
+    const frames = (selection?: FrameSelection) => stream(ref, options, selection)
+    const consume = async (selection: FrameSelection, consumer: FrameConsumer) => {
+      if (typeof consumer !== 'function')
+        throw new TypeError('frame consumer must be a function')
+      for await (const frame of frames(selection)) {
+        options.signal?.throwIfAborted()
+        const pending = consumer(frame)
+        if (pending !== undefined)
+          await pending
+      }
+    }
+    return openFrom(ref, frames, 'buffered', frames, consume)
   }
   return {
     id: adapter.id,
