@@ -536,10 +536,12 @@ export class SqliteReader {
   #pageSize = 0
   #usable = 0
   #pages = 0
+  #mainPages = 0
   #encoding = 1
   #decoder: TextDecoder = utf8Decoder
   #overlay = new Map<number, number>()
   #cache = new Map<number, Buffer>()
+  #overflowScratch: Buffer | undefined
   #closed = false
   private constructor(db: ReadHandle, path: string, options: ReadOptions) {
     this.#db = db
@@ -573,14 +575,13 @@ export class SqliteReader {
     }
   }
 
-  async #read(file: ReadHandle, offset: number, size: number): Promise<Buffer> {
+  async #readInto(file: ReadHandle, offset: number, target: Buffer, targetOffset: number, size: number): Promise<void> {
     this.#options.signal?.throwIfAborted()
-    const data = Buffer.allocUnsafe(size)
     let done = 0
     while (done < size) {
       const { bytesRead } = await file.read(
-        data,
-        done,
+        target,
+        targetOffset + done,
         size - done,
         offset + done,
       )
@@ -588,6 +589,11 @@ export class SqliteReader {
         fail('truncated SQLite page')
       done += bytesRead
     }
+  }
+
+  async #read(file: ReadHandle, offset: number, size: number): Promise<Buffer> {
+    const data = Buffer.allocUnsafe(size)
+    await this.#readInto(file, offset, data, 0, size)
     return data
   }
 
@@ -632,6 +638,7 @@ export class SqliteReader {
     if (size % this.#pageSize !== 0)
       fail('truncated SQLite database')
     this.#pages = size / this.#pageSize
+    this.#mainPages = this.#pages
     if (this.#fingerprints.get(paths[1]!) !== 'absent') {
       this.#wal = await fs.open(paths[1]!)
       await this.#loadWal()
@@ -910,25 +917,58 @@ export class SqliteReader {
     }
     if (offset + local + (local < total ? 4 : 0) > this.#usable)
       fail('truncated btree payload')
-    const parts = [page.subarray(offset, offset + local)]
     let remaining = total - local
-    if (remaining) {
-      let overflow = page.readUInt32BE(offset + local)
-      const seen = new Set<number>()
-      while (remaining) {
-        if (seen.has(overflow))
-          fail('cyclic SQLite overflow chain')
-        seen.add(overflow)
-        const data = await this.#page(overflow)
-        overflow = data.readUInt32BE(0)
-        const take = Math.min(remaining, this.#usable - 4)
-        parts.push(data.subarray(4, 4 + take))
-        remaining -= take
+    if (!remaining)
+      return Buffer.from(page.subarray(offset, offset + local))
+    const out = Buffer.allocUnsafe(total)
+    page.copy(out, 0, offset, offset + local)
+    let cursor = local
+    let overflow = page.readUInt32BE(offset + local)
+    let prevOverflow = -2
+    const seen = new Set<number>()
+    const payloadPerPage = this.#usable - 4
+    const scratch = this.#overflowScratch ??= Buffer.allocUnsafe(Math.max(this.#pageSize, 65536))
+    const maxRunPages = Math.max(1, Math.floor(scratch.length / this.#pageSize))
+    let runStart = 0
+    let runLen = 0
+    while (remaining) {
+      this.#options.signal?.throwIfAborted()
+      if (!Number.isSafeInteger(overflow) || overflow <= 0 || overflow > this.#pages)
+        fail('SQLite page out of bounds')
+      if (seen.has(overflow))
+        fail('cyclic SQLite overflow chain')
+      seen.add(overflow)
+      const walOffset = this.#overlay.get(overflow)
+      let pageStart: number
+      if (walOffset !== undefined) {
+        runStart = 0
+        runLen = 0
+        await this.#readInto(this.#wal!, walOffset, scratch, 0, this.#pageSize)
+        pageStart = 0
       }
-      if (overflow)
-        fail('excess SQLite overflow chain')
+      else if (overflow >= runStart && overflow < runStart + runLen) {
+        pageStart = (overflow - runStart) * this.#pageSize
+      }
+      else {
+        const neededPages = Math.ceil(remaining / payloadPerPage)
+        const want = overflow === prevOverflow + 1 && neededPages > 1 && overflow <= this.#mainPages
+          ? Math.min(maxRunPages, neededPages, this.#mainPages - overflow + 1)
+          : 1
+        await this.#readInto(this.#db, (overflow - 1) * this.#pageSize, scratch, 0, want * this.#pageSize)
+        runStart = overflow
+        runLen = want
+        pageStart = 0
+      }
+      prevOverflow = overflow
+      overflow = scratch.readUInt32BE(pageStart)
+      const take = Math.min(remaining, payloadPerPage)
+      scratch.copy(out, cursor, pageStart + 4, pageStart + 4 + take)
+      cursor += take
+      remaining -= take
     }
-    return Buffer.concat(parts, total)
+    if (overflow)
+      fail('excess SQLite overflow chain')
+    return out
   }
 
   /** Index cells open with a payload-length varint, like table cells but without the rowid. */
@@ -1276,6 +1316,7 @@ export class SqliteReader {
     finally {
       await Promise.all([this.#db.close(), this.#wal?.close()])
       this.#cache.clear()
+      this.#overflowScratch = undefined
     }
   }
 }
@@ -1314,9 +1355,17 @@ export function binarySafe(value: unknown): unknown {
   if (Array.isArray(value))
     return value.map(binarySafe)
   if (typeof value === 'object' && value !== null) {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, binarySafe(item)]),
-    )
+    let copied: Record<string, unknown> | undefined
+    const source = value as Record<string, unknown>
+    for (const key of Object.keys(source)) {
+      const item = source[key]
+      const converted = binarySafe(item)
+      if (converted !== item) {
+        copied ??= { ...source }
+        copied[key] = converted
+      }
+    }
+    return copied ?? source
   }
   return value
 }

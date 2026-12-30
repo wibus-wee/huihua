@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { it } from 'node:test'
 import { pathToFileURL } from 'node:url'
 
@@ -771,4 +772,257 @@ void it('captured Copilot per-call usage excludes cumulative shutdown accounting
   assert.equal(report.totals.inputTokens, 2)
   assert.equal(report.totals.outputTokens, 24)
   assert.equal(report.totals.totalTokens, 26)
+})
+
+function buildDevinUsageDb(path: string, nodes: readonly {
+  rowId: number
+  nodeId: number
+  parentNodeId: number | null
+  createdAt: number
+  chatMessage: Record<string, unknown>
+  metadata?: Record<string, unknown> | null
+}[]): void {
+  const db = new DatabaseSync(path)
+  try {
+    db.exec(`
+      CREATE TABLE sessions (
+        id TEXT PRIMARY KEY,
+        title TEXT,
+        working_directory TEXT,
+        created_at INTEGER,
+        last_activity_at INTEGER,
+        main_chain_id INTEGER,
+        hidden INTEGER,
+        metadata TEXT
+      );
+      CREATE TABLE message_nodes (
+        row_id INTEGER PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        node_id INTEGER NOT NULL,
+        parent_node_id INTEGER,
+        chat_message TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        metadata TEXT
+      );
+      CREATE INDEX idx_message_nodes_session ON message_nodes(session_id);
+    `)
+    db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+      'devin-usage',
+      'Devin usage fixture',
+      '/captured/devin',
+      1796687990,
+      1796688100,
+      4,
+      0,
+      JSON.stringify({ total_credit_cost: 0, total_acu_cost: 0, client_meta: {} }),
+    )
+    const insert = db.prepare('INSERT INTO message_nodes VALUES (?, ?, ?, ?, ?, ?, ?)')
+    for (const node of nodes) {
+      insert.run(
+        node.rowId,
+        'devin-usage',
+        node.nodeId,
+        node.parentNodeId,
+        JSON.stringify(node.chatMessage),
+        node.createdAt,
+        node.metadata === undefined ? null : JSON.stringify(node.metadata),
+      )
+    }
+  }
+  finally {
+    db.close()
+  }
+}
+
+void it('Devin metadata.metrics reports additive tokens and deduplicates identical forest clones without dropping raw nodes', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'huihua-devin-usage-'))
+  t.after(async () => rm(root, { recursive: true, force: true }))
+  const path = join(root, 'sessions.db')
+  const turn1 = {
+    message_id: 'msg-1',
+    role: 'assistant',
+    content: 'First response',
+    metadata: {
+      request_id: 'req-1',
+      generation_model: 'swe-2-high',
+      created_at: '2026-12-07T23:59:58.500000Z',
+      metrics: {
+        input_tokens: 100,
+        output_tokens: 20,
+        cache_read_tokens: 500,
+        cache_creation_tokens: null,
+        context_input_tokens: 600,
+      },
+    },
+  }
+  const keepalive = {
+    message_id: 'msg-keepalive',
+    role: 'assistant',
+    content: '',
+    metadata: {
+      request_id: 'req-keepalive',
+      generation_model: 'swe-2-1-high',
+      query_label: 'cache_keepalive',
+      created_at: '2026-12-08T00:00:10.000000Z',
+      metrics: {
+        input_tokens: 70,
+        output_tokens: 1,
+        cache_read_tokens: null,
+        cache_creation_tokens: null,
+        context_input_tokens: 70,
+      },
+    },
+  }
+  const compactedOffChain = {
+    message_id: 'msg-compacted',
+    role: 'assistant',
+    content: 'Off-chain compacted turn',
+    metadata: {
+      request_id: 'req-compacted',
+      generation_model: 'swe-2-1-high',
+      created_at: '2026-12-08T00:00:20.000000Z',
+      metrics: {
+        input_tokens: 40,
+        output_tokens: 10,
+        cache_read_tokens: 200,
+        cache_creation_tokens: null,
+        context_input_tokens: 240,
+      },
+    },
+  }
+  buildDevinUsageDb(path, [
+    { rowId: 1, nodeId: 1, parentNodeId: null, createdAt: 1796687990, chatMessage: { message_id: 'u1', role: 'user', content: 'Hi' } },
+    { rowId: 2, nodeId: 2, parentNodeId: 1, createdAt: 1796687999, chatMessage: turn1 },
+    // Sibling clone with num_tokens_preceding and post-midnight DB insert time.
+    { rowId: 3, nodeId: 3, parentNodeId: 1, createdAt: 1796688005, chatMessage: turn1, metadata: { num_tokens_preceding: 600 } },
+    // Off-chain clone from compaction.
+    { rowId: 4, nodeId: 5, parentNodeId: null, createdAt: 1796688030, chatMessage: turn1, metadata: { extensions: { 'compact/prior_node_ids': [3] } } },
+    { rowId: 5, nodeId: 4, parentNodeId: 3, createdAt: 1796688010, chatMessage: keepalive },
+    { rowId: 6, nodeId: 6, parentNodeId: 5, createdAt: 1796688020, chatMessage: compactedOffChain },
+  ])
+  const session = await sessions.parse('devin', { path, format: 'devin_sqlite', id: 'devin-usage' })
+  // Raw evidence keeps every node and emitted usage observation (no provider-level dedupe).
+  assert.equal(session.records.length, 7)
+  const usageEvents = session.events.filter(event => event.type === 'usage')
+  assert.equal(usageEvents.length, 5)
+  assert.equal(usageEvents.find(e => e.id === 'msg-keepalive')?.providerMetadata.query_label, 'cache_keepalive')
+  assert.equal(usageEvents.find(e => e.id === 'msg-1')?.providerMetadata.generation_model, 'swe-2-high')
+  assert.equal(usageEvents.find(e => e.id === 'msg-compacted')?.providerMetadata.on_main_chain, false)
+
+  const report = createUsageReport([session], new Map([[key(session), framesOf(session)]]), { providerIds: ['devin'], timeZone: 'UTC' })
+  assert.equal(report.totals.availability, 'complete')
+  assert.equal(report.totals.usageEventCount, 3)
+  assert.equal(report.totals.inputTokens, 210)
+  assert.equal(report.totals.outputTokens, 31)
+  assert.equal(report.totals.cacheReadTokens, 700)
+  assert.equal(report.totals.cacheCreationTokens, null)
+  assert.equal(report.totals.totalTokens, 941)
+  assert.deepEqual(report.daily.map(day => day.date), ['2026-12-07', '2026-12-08'])
+  assert.equal(report.daily[0]?.inputTokens, 100)
+  assert.deepEqual(report.daily[0]?.modelsUsed, ['swe-2-high'])
+  assert.equal(report.daily[1]?.inputTokens, 110)
+  assert.deepEqual(report.daily[1]?.modelsUsed, ['swe-2-1-high'])
+})
+
+void it('Devin conflicting clones, null inputs, context mismatches and missing IDs stay partial', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'huihua-devin-usage-edge-'))
+  t.after(async () => rm(root, { recursive: true, force: true }))
+  const path = join(root, 'sessions.db')
+  buildDevinUsageDb(path, [
+    {
+      rowId: 1,
+      nodeId: 1,
+      parentNodeId: null,
+      createdAt: 1796688000,
+      chatMessage: {
+        message_id: 'dup-conflict',
+        role: 'assistant',
+        content: 'a',
+        metadata: {
+          request_id: 'req-conflict',
+          generation_model: 'swe-2-1-high',
+          created_at: '2026-12-08T00:00:00Z',
+          metrics: { input_tokens: 10, output_tokens: 5, cache_read_tokens: 0, cache_creation_tokens: null, context_input_tokens: 10 },
+        },
+      },
+    },
+    {
+      rowId: 2,
+      nodeId: 2,
+      parentNodeId: 1,
+      createdAt: 1796688001,
+      chatMessage: {
+        message_id: 'dup-conflict',
+        role: 'assistant',
+        content: 'b',
+        metadata: {
+          request_id: 'req-conflict',
+          generation_model: 'swe-2-1-high',
+          created_at: '2026-12-08T00:00:01Z',
+          metrics: { input_tokens: 99, output_tokens: 5, cache_read_tokens: 0, cache_creation_tokens: null, context_input_tokens: 99 },
+        },
+      },
+    },
+    {
+      rowId: 3,
+      nodeId: 3,
+      parentNodeId: 2,
+      createdAt: 1796688002,
+      chatMessage: {
+        message_id: 'aborted',
+        role: 'assistant',
+        content: '',
+        metadata: {
+          request_id: 'req-aborted',
+          generation_model: 'swe-2-1-high',
+          created_at: '2026-12-08T00:00:02Z',
+          metrics: { input_tokens: null, output_tokens: 0, cache_read_tokens: null, cache_creation_tokens: null, context_input_tokens: null },
+        },
+      },
+    },
+    {
+      rowId: 4,
+      nodeId: 4,
+      parentNodeId: 3,
+      createdAt: 1796688003,
+      chatMessage: {
+        message_id: 'mismatch',
+        role: 'assistant',
+        content: '',
+        metadata: {
+          request_id: 'req-mismatch',
+          generation_model: 'swe-2-1-high',
+          created_at: '2026-12-08T00:00:03Z',
+          metrics: { input_tokens: 10, output_tokens: 2, cache_read_tokens: 5, cache_creation_tokens: null, context_input_tokens: 50 },
+        },
+      },
+    },
+    {
+      rowId: 5,
+      nodeId: 5,
+      parentNodeId: 4,
+      createdAt: 1796688004,
+      chatMessage: {
+        role: 'assistant',
+        content: '',
+        metadata: {
+          generation_model: 'swe-2-1-high',
+          created_at: '2026-12-08T00:00:04Z',
+          metrics: { input_tokens: 3, output_tokens: 1, cache_read_tokens: null, cache_creation_tokens: null, context_input_tokens: 3 },
+        },
+      },
+    },
+  ])
+  const session = await sessions.parse('devin', { path, format: 'devin_sqlite', id: 'devin-usage' })
+  const report = createUsageReport([session], new Map([[key(session), framesOf(session)]]), { providerIds: ['devin'], timeZone: 'UTC' })
+  assert.equal(report.totals.availability, 'partial')
+  assert.equal(report.totals.inputTokens, 122)
+  assert.equal(report.totals.outputTokens, 13)
+  assert.equal(report.totals.cacheReadTokens, 5)
+  assert.equal(report.totals.totalTokens, 175)
+  assert.equal(report.totals.usageEventCount, 5)
+  const diagnostics = report.sessions[0]?.diagnostics ?? []
+  assert.ok(diagnostics.some(d => d.includes('conflicting token metrics')))
+  assert.ok(diagnostics.some(d => d.includes('context_input_tokens disagrees')))
+  assert.ok(diagnostics.some(d => d.includes('Response identity is absent')))
 })
