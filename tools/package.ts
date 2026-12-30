@@ -117,7 +117,7 @@ export async function packageCheck(): Promise<void> {
       for(const name of ['Ingestion','jsonlProvider','jsonStoreProvider','sqliteStoreProvider','openFrom','scanSource','jsonLinesFrom','scanFailure','positiveLimit','messageEvents','chatMessageEvents','contentBlocks','files','pathMatcher']){assert.equal(typeof ingest[name],'function',name);}
       assert.equal(Object.hasOwn(observe,'filesOf'),false);
       assert.equal(huihua.SESSION_SCHEMA,'agent-session/v1');
-      for(const name of ['claude','codex','cursor','opencode','pi','oar','acp','kimi','grok','antigravity','morph','copilot','openclaw','qwen','droid','deepseek','cline','fx','devin','hermes']){const module=await import('huihua/providers/'+name);assert.ok(Object.values(module).some(value=>value.id===name));}
+      for(const name of ['claude','codex','cursor','opencode','pi','oar','acp','kimi','grok','antigravity','morph','copilot','openclaw','qwen','droid','deepseek','cline','fx','devin','hermes','sorbet']){const module=await import('huihua/providers/'+name);assert.ok(Object.values(module).some(value=>value.id===name));}
       const {refs,failures}=await sessions.scan({providers:['codex'],roots:{codex:[${JSON.stringify(fixture)}]}});
       assert.deepEqual(failures,[]);assert.equal(refs.length,1);const session=await sessions.read(refs[0]);assertSessionContract(session);assert.equal(conversationOf(session).length,0);
       const discoveries=[];for await(const event of sessions.scanStream({providers:['codex'],roots:{codex:[${JSON.stringify(fixture)}]}}))discoveries.push(event);
@@ -199,7 +199,7 @@ export async function packageCheck(): Promise<void> {
       import {conversationOf,eventsOf,fileChangesOf,subagentsOf,toolCallsOf,toolResultsOf,UsageLedger as ObserveUsageLedger,type UsageSummary as ObserveUsageSummary} from 'huihua/observe';
       const provider=defineProvider(codexProvider);
       const custom:SessionRegistry=createSessionRegistry([provider]);void custom;
-      const builtinProviders:readonly Extract<Provider,'copilot'|'hermes'|'openclaw'|'qwen'|'devin'|'fx'|'cline'|'deepseek'|'droid'>[]=['copilot','hermes','openclaw','qwen','devin','fx','cline','deepseek','droid'];
+      const builtinProviders:readonly Extract<Provider,'copilot'|'hermes'|'openclaw'|'qwen'|'devin'|'fx'|'cline'|'deepseek'|'droid'|'sorbet'>[]=['copilot','hermes','openclaw','qwen','devin','fx','cline','deepseek','droid','sorbet'];
       const customProvider:Provider='consumer-custom';
       void builtinProviders;void customProvider;
       const report:ScanResult=await sessions.scan({providers:[provider.id]});

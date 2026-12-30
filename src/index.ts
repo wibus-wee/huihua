@@ -18,6 +18,7 @@ import { openclawProvider } from './providers/openclaw/index.ts'
 import { opencodeProvider } from './providers/opencode/index.ts'
 import { piProvider } from './providers/pi/index.ts'
 import { qwenProvider } from './providers/qwen/index.ts'
+import { sorbetProvider } from './providers/sorbet/index.ts'
 import { createSessionRegistry } from './registry.ts'
 
 export type * from './contracts/diagnostic.ts'
@@ -87,5 +88,6 @@ export const sessions = createSessionRegistry([
   fxProvider,
   devinProvider,
   hermesProvider,
+  sorbetProvider,
 ])
 export const AgentSession = sessions

@@ -6,19 +6,19 @@ native evidence.
 It does not execute agents, connect to networks, mutate stores or provide runtime
 control, search, indexing, memory, analytics or UI.
 
-| Layer / owner       | Contract                                                                                 |
-| ------------------- | ---------------------------------------------------------------------------------------- |
-| src/contracts       | Public types, validation and thin provider SPI; depends only on contracts                |
-| src/registry.ts     | Consumer-extensible composition, scan orchestration and dispatch; no builtin identities  |
-| src/index.ts        | The sole builtin composition root; exports sessions and its AgentSession alias           |
-| src/providers/*     | Discovery policy and native-to-canonical mapping; no inter-provider imports              |
-| src/shared          | Provider-independent discovery failures, paths and bounded ingestion primitives          |
-| src/observe         | Disposable projections over public contracts and sibling projections; no provider import |
-| src/cli             | Built-in usage CLI: options, report schema wrapper, worker and lazy provider loading     |
-| src/ingest          | Provider-authoring kit re-exporting the bounded shared primitives and store factories    |
-| src/shared/platform | The only platform boundary: #fs, #path, #bytes, #os, #env, #crypto and #zstd arms        |
-| src/browser         | Portable entry: mounts handed-over Blobs and exposes gesture adapters; owns no parser    |
-| src/testing         | Runner-independent evidence and ordering assertions                                      |
+| Layer / owner       | Contract                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------ |
+| src/contracts       | Public types, validation and thin provider SPI; depends only on contracts                  |
+| src/registry.ts     | Consumer-extensible composition, scan orchestration and dispatch; no builtin identities    |
+| src/index.ts        | The sole builtin composition root; exports sessions and its AgentSession alias             |
+| src/providers/*     | Discovery policy and native-to-canonical mapping; no inter-provider imports                |
+| src/shared          | Provider-independent discovery failures, paths and bounded ingestion primitives            |
+| src/observe         | Disposable projections over public contracts and sibling projections; no provider import   |
+| src/cli             | Built-in usage CLI: options, report schema wrapper, worker and lazy provider loading       |
+| src/ingest          | Provider-authoring kit re-exporting the bounded shared primitives and store factories      |
+| src/shared/platform | The only platform boundary: #fs, #path, #bytes, #os, #env, #crypto, #brotli and #zstd arms |
+| src/browser         | Portable entry: mounts handed-over Blobs and exposes gesture adapters; owns no parser      |
+| src/testing         | Runner-independent evidence and ordering assertions                                        |
 
 ## Evidence and schema
 
@@ -602,10 +602,10 @@ The [stream performance experiment](performance.md) compares each removed forwar
 ## Portable platform seams
 
 [src/shared/platform](../src/shared/platform) owns the only platform boundary in the package.
-Seven internal specifiers (`#bytes`, `#crypto`, `#env`, `#fs`, `#os`, `#path`, `#zstd`) are declared
-once in package.json#imports and resolved per condition.
-Node arms delegate to the builtins this package uses (including native `node:zlib` Zstandard
-decompression when supported); browser arms implement the same shapes
+Eight internal specifiers (`#brotli`, `#bytes`, `#crypto`, `#env`, `#fs`, `#os`, `#path`, `#zstd`) are
+declared once in package.json#imports and resolved per condition.
+Node arms delegate to the builtins this package uses (including native `node:zlib` Brotli and
+Zstandard decompression when supported); browser arms implement the same shapes
 over Blob, a POSIX path subset, a maintained Buffer implementation, a synthetic home, an empty
 environment, @noble/hashes SHA-256 and `fzstd` fallback.
 Providers, mapping, decoding and projections import the seam rather than a builtin, so one parser
@@ -662,6 +662,7 @@ New provider IDs and source formats are additive; consumers should continue acce
 | cline       | CLINE_DATA_DIR/sessions or ~/.cline/data/sessions; <id>.json and adjacent <id>.messages.json          | Version-1 CLI/Desktop messages, metrics and surface; external paths never followed                                   |
 | deepseek    | DSH_HOME/sessions or ~/.dsh/sessions; session[.vN].jsonl[.zstd]                                       | Highest immutable generation, known v0–v4 facts; no migration or surface replay                                      |
 | droid       | ~/.factory/sessions and ~/.factory/projects; JSONL                                                    | Legacy stored messages and stream-json captures; no current private-store certification                              |
+| sorbet      | ~/.sorbet/units.sqlite and ~/.sorbet/units; unit.jsonl and unit.jsonl.sealed (Brotli)                 | Unit/session catalog, v2/v1 records, Pi-style facts; offloaded envelopes and ref batches stay raw with diagnostics   |
 
 Together with Claude, Codex, Cursor and Pi, these cover readable native formats for OAR's current harness inventory, including community Morph.
 Coverage is defined by the table and adjacent research, not by harness name alone.

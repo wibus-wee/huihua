@@ -315,8 +315,8 @@ function project(provider: string, event: UsageFact, session: SessionAccumulator
     total = tokens.total_tokens
     cacheAdditional = false
   }
-  else if (provider === 'pi' || provider === 'openclaw') {
-    // Pi and OpenClaw share the same assistant usage shape; both report
+  else if (provider === 'pi' || provider === 'openclaw' || provider === 'sorbet') {
+    // Pi, OpenClaw and Sorbet share the same assistant usage shape; all report
     // per-response additive counters with cache counters outside input.
     const observation = usageObservation({
       native: event.data.usage,

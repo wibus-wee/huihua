@@ -762,6 +762,29 @@
           "tools/producer-compat/baselines/qwen-latest.json"
         ]
       }
+    },
+    {
+      "id": "sorbet",
+      "ci": false,
+      "source": "https://github.com/LodyAI/sorbet-distribution",
+      "reason": "No public automated producer-compat harness is wired yet; covered by unit tests over synthetic SQLite, plain JSONL, and Brotli-sealed unit archives.",
+      "checks": [],
+      "journey": "Not certified",
+      "gaps": [
+        "No public automated producer-compat harness is wired yet; externalized artifacts and referenced v2 transaction batches stay raw with diagnostics."
+      ],
+      "scopeLabel": "scope:provider:sorbet",
+      "paths": {
+        "prefixes": [
+          "src/providers/sorbet/",
+          "fixtures/sorbet/",
+          "fixtures/compatibility/sorbet/"
+        ],
+        "files": [
+          "tools/producer-compat/sorbet.ts",
+          "tools/producer-compat/baselines/sorbet.json"
+        ]
+      }
     }
   ],
   "selection": {
