@@ -20,6 +20,7 @@ export const kimiProvider = jsonlProvider({
     return options.roots?.kimi ?? [join(home !== undefined && home !== '' ? home : join(options.homeDir ?? homedir(), '.kimi-code'), 'sessions')]
   },
   accepts: path => basename(path) === 'wire.jsonl',
+  headerFilter: bytes => bytes.includes('metadata') || bytes.includes('agents') || bytes.includes('\\u'),
   metadataFiles(path) {
     return basename(dirname(dirname(path))) === 'agents' ? [join(dirname(dirname(dirname(path))), 'state.json')] : []
   },

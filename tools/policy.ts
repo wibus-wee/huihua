@@ -427,7 +427,7 @@ export async function policy(): Promise<void> {
   const builtins = new Set(
     builtinModules.flatMap(name => [name, `node:${name}`]),
   )
-  const seams = new Set(['#brotli', '#bytes', '#crypto', '#env', '#fs', '#os', '#path'])
+  const seams = new Set(['#brotli', '#bytes', '#crypto', '#env', '#fs', '#os', '#path', '#zstd'])
   const browserOnlyDependencies = new Set(['@noble/hashes', 'buffer'])
   const browserArm = /^shared\/platform\/[a-z]+\.browser\.ts$/
   const platform = (JSON.parse(await readFile('package.json', 'utf8')) as {
@@ -484,9 +484,10 @@ export async function policy(): Promise<void> {
           if (browserArm.test(name) || name.startsWith('browser/'))
             throw new Error(`browser layer must not import ${specifier}: ${name}`)
           const cliBuiltin = name.startsWith('cli/') && ['node:url', 'node:worker_threads'].includes(specifier)
+          const zstdNodeBuiltin = name === 'shared/platform/zstd.node.ts' && ['node:zlib', 'node:stream'].includes(specifier)
           const brotliBuiltin = name === 'shared/platform/brotli.node.ts' && specifier === 'node:zlib'
           if (
-            (!allowedNode.has(specifier) && !cliBuiltin && !brotliBuiltin)
+            (!allowedNode.has(specifier) && !cliBuiltin && !zstdNodeBuiltin && !brotliBuiltin)
             || name.startsWith('contracts/')
             || name.startsWith('observe/')
             || name === 'registry.ts'

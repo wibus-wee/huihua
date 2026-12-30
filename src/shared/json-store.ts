@@ -4,7 +4,7 @@ import type { Session, SessionFrame, SessionRef } from '../contracts/session.ts'
 import { Ingestion, openFrom } from './ingestion.ts'
 import { readJson } from './json-file.ts'
 import { exists, files, positiveLimit } from './paths.ts'
-import { scanSource } from './scan.ts'
+import { prefetch, scanSource } from './scan.ts'
 import { optional } from './value.ts'
 
 /** A bounded JSON snapshot is one evidence record, even when it contains many messages. */
@@ -62,31 +62,55 @@ export function jsonStoreProvider(adapter: {
       return { provider: adapter.id, roots, available: roots.length > 0 }
     },
     async* scan(options: ScanOptions = {}): AsyncGenerator<ScanEvent> {
-      for await (const path of files(adapter.roots(options), adapter.accepts, options, adapter.id)) {
+      const headerLimit = positiveLimit(options.headerBytes, 65536)
+      type Item = string | Extract<ScanEvent, { type: 'failure' }>
+      interface SnapshotRead {
+        readonly facts?: Partial<Session>
+        readonly failures: readonly Extract<ScanEvent, { type: 'failure' }>[]
+      }
+      async function readAhead(path: string): Promise<SnapshotRead> {
+        const data = await readJson(path, headerLimit, false, options.signal)
+        let facts = adapter.metadata(data.native)
+        for (const companion of adapter.metadataFiles?.(path) ?? []) {
+          const failures: Extract<ScanEvent, { type: 'failure' }>[] = []
+          for await (const event of scanSource(adapter.id, { path: companion }, options, async function* () {
+            if (await exists(companion)) {
+              const companionData = await readJson(companion, headerLimit, false, options.signal)
+              const next = adapter.metadata(companionData.native)
+              facts = { ...facts, ...next, metadata: { ...facts.metadata, ...next.metadata } }
+            }
+          })) {
+            if (event.type === 'failure')
+              failures.push(event)
+          }
+          if (failures.length > 0)
+            return { failures }
+        }
+        return { facts, failures: [] }
+      }
+      const traversal = files(adapter.roots(options), adapter.accepts, options, adapter.id)[Symbol.asyncIterator]()
+      for await (const item of prefetch<Item, SnapshotRead>(
+        8,
+        async () => traversal.next(),
+        async value => typeof value === 'string'
+          ? readAhead(value)
+          : { failures: [] },
+        32,
+      )) {
+        const path = item.value
         if (typeof path !== 'string') {
           yield path
           continue
         }
         const source = { path, format: adapter.format }
         yield* scanSource(adapter.id, source, options, async function* () {
-          const data = await readJson(path, positiveLimit(options.headerBytes, 65536), false, options.signal)
-          let facts = adapter.metadata(data.native)
-          for (const companion of adapter.metadataFiles?.(path) ?? []) {
-            let failed = false
-            for await (const event of scanSource(adapter.id, { path: companion }, options, async function* () {
-              if (await exists(companion)) {
-                const data = await readJson(companion, positiveLimit(options.headerBytes, 65536), false, options.signal)
-                const next = adapter.metadata(data.native)
-                facts = { ...facts, ...next, metadata: { ...facts.metadata, ...next.metadata } }
-              }
-            })) {
-              failed = true
-              yield event
-            }
-            if (failed)
-              return
+          const result = await item.ready
+          if (result.failures.length > 0) {
+            for (const failure of result.failures)
+              yield failure
+            return
           }
-          yield { type: 'ref', ref: { id: `source:${path}`, provider: adapter.id, source, metadata: { id_origin: 'source_locator' }, ...facts } }
+          yield { type: 'ref', ref: { id: `source:${path}`, provider: adapter.id, source, metadata: { id_origin: 'source_locator' }, ...result.facts } }
         })
       }
     },

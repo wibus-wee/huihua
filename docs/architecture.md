@@ -6,19 +6,19 @@ native evidence.
 It does not execute agents, connect to networks, mutate stores or provide runtime
 control, search, indexing, memory, analytics or UI.
 
-| Layer / owner       | Contract                                                                                 |
-| ------------------- | ---------------------------------------------------------------------------------------- |
-| src/contracts       | Public types, validation and thin provider SPI; depends only on contracts                |
-| src/registry.ts     | Consumer-extensible composition, scan orchestration and dispatch; no builtin identities  |
-| src/index.ts        | The sole builtin composition root; exports sessions and its AgentSession alias           |
-| src/providers/*     | Discovery policy and native-to-canonical mapping; no inter-provider imports              |
-| src/shared          | Provider-independent discovery failures, paths and bounded ingestion primitives          |
-| src/observe         | Disposable projections over public contracts and sibling projections; no provider import |
-| src/cli             | Built-in usage CLI: options, report schema wrapper, worker and lazy provider loading     |
-| src/ingest          | Provider-authoring kit re-exporting the bounded shared primitives and store factories    |
-| src/shared/platform | The only platform boundary: #fs, #path, #bytes, #os, #env, #crypto and #brotli arms      |
-| src/browser         | Portable entry: mounts handed-over Blobs and exposes gesture adapters; owns no parser    |
-| src/testing         | Runner-independent evidence and ordering assertions                                      |
+| Layer / owner       | Contract                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------ |
+| src/contracts       | Public types, validation and thin provider SPI; depends only on contracts                  |
+| src/registry.ts     | Consumer-extensible composition, scan orchestration and dispatch; no builtin identities    |
+| src/index.ts        | The sole builtin composition root; exports sessions and its AgentSession alias             |
+| src/providers/*     | Discovery policy and native-to-canonical mapping; no inter-provider imports                |
+| src/shared          | Provider-independent discovery failures, paths and bounded ingestion primitives            |
+| src/observe         | Disposable projections over public contracts and sibling projections; no provider import   |
+| src/cli             | Built-in usage CLI: options, report schema wrapper, worker and lazy provider loading       |
+| src/ingest          | Provider-authoring kit re-exporting the bounded shared primitives and store factories      |
+| src/shared/platform | The only platform boundary: #fs, #path, #bytes, #os, #env, #crypto, #brotli and #zstd arms |
+| src/browser         | Portable entry: mounts handed-over Blobs and exposes gesture adapters; owns no parser      |
+| src/testing         | Runner-independent evidence and ordering assertions                                        |
 
 ## Evidence and schema
 
@@ -108,9 +108,10 @@ explicit file authority, companion failures and preservation of independent sour
 [contracts/provider.ts](../src/contracts/provider.ts) owns ScanResult, ScanEvent, ScanFailure and
 the provider scan SPI.
 Provider scan returns `AsyncIterable<ScanEvent>`, emitting ref or failure
-at each discovery boundary. [SessionRegistry](../src/registry.ts) consumes providers sequentially;
-scanStream exposes their events, and scan collects them into { refs, failures }.
-No progress events, concurrent scheduling or retries are part of this contract.
+at each discovery boundary. [SessionRegistry](../src/registry.ts) exposes lazy sequential
+provider consumption through `scanStream`, while collected `scan` runs selected providers
+concurrently and merges their refs and failures in deterministic provider order before sorting.
+No progress events or retries are part of this contract.
 
 Both registry methods retain the first ref for each JSON.stringify([ref.provider, ref.source]) key.
 IDs from different paths or selectors remain separate. scanStream emits refs in discovery order;
@@ -142,8 +143,17 @@ There is no partial boolean: even a scan with zero refs can have incomplete cove
 Read-side files(roots, accepts, signal) throws on I/O errors; scan-side
 files(roots, accepts, options, provider) emits failure events and continues sibling entries and roots.
 The same walker stats roots and uses directory entry kinds for children (skipping redundant child
-stats) plus optional directory pruning; ENOENT means no source, and scan options are validated
+stats), filters entries before sorting with a cached English `Intl.Collator`, prefetches bounded
+concurrent `readdir`/`stat` calls while preserving deterministic depth-first order, and supports
+optional directory pruning (`descend`); ENOENT means no source, and scan options are validated
 before traversal even when roots are empty.
+Shared JSONL header reads (`shared/jsonl.ts`) open plain files directly with an adaptive 8 KiB
+initial prefix read and a bounded 64 KiB scratch buffer pool (avoiding per-file stream setup),
+stop once eight physical lines are available, and allow provider-owned raw-line prefilters
+(`headerFilter`) to skip JSON parsing of lines that cannot contribute discovery metadata.
+Provider scan loops use adaptive bounded `prefetch` windows (`shared/scan.ts`, ramping from 8 to 32
+on sustained scans while keeping early-return laziness bounded at 8) and per-scan companion read
+deduplication.
 
 [shared/scan.ts](../src/shared/scan.ts) owns scanSource, the shared source failure boundary.
 It converts SessionError and native filesystem exceptions into failure events; unexpected adapter
@@ -204,8 +214,12 @@ JSONL is read incrementally with backpressure; malformed JSON/UTF-8 becomes unkn
 later records continue.
 A record exceeding the limit fails explicitly.
 Compressed frames have a
-32 MiB window ceiling, a 4 GiB declared-frame-size ceiling, dictionary rejection and content
-checksum/size validation.
+32 MiB window ceiling, a 4 GiB declared-frame-size ceiling, dictionary rejection, skippable-frame
+and compression-ratio ceilings, and content checksum/size validation.
+On Node 22.15+ / 24+ / 26+, `zstdChunks()` routes through the `#zstd` platform seam
+(`shared/platform/zstd.node.ts`) using native `zlib.createZstdDecompress()` with a zero-copy
+frame/block header validator, skipping `fzstd` and JS XXH64 hashing; older runtimes and the
+portable browser arm (`shared/platform/zstd.browser.ts`) fall back to `fzstd` and `ContentHash`.
 A streamed prefix is provisional until the iterator completes: a later
 record/checksum/store-change error can still occur. snapshot never returns such an incomplete
 success.
@@ -220,16 +234,17 @@ Nonempty
 rollback journals fail PartialParse.
 File identity/size/time checks reject changing stores; this
 is not atomic isolation against an active writer.
-Scan still walks relevant table pages, while repeated opens of one path extend an in-memory
-prefix of already-validated WAL frames instead of rescanning the whole log.
-Session-scoped row reads seek the store's own plain-column ascending BINARY indexes when present
-(including UTF-8 rowid-table `sqlite_autoindex_<table>_<n>` entries derived from `PRIMARY KEY` and
-`UNIQUE` constraints, skipping `INTEGER PRIMARY KEY`, `DESC`, non-`BINARY` `COLLATE`, expressions,
-and `WITHOUT ROWID`) and walk the table otherwise; no persistent index, copy or live-store cache is
-created.
+Scan still walks relevant table pages when unindexed, batches WAL frame reads in 256 KiB chunks,
+and repeated opens of one path extend an in-memory prefix of already-validated WAL frames instead
+of rescanning the whole log.
+Session-scoped row reads and Cursor discovery scans seek the store's own plain-column ascending
+BINARY indexes when present (including UTF-8 rowid-table `sqlite_autoindex_<table>_<n>` entries
+derived from `PRIMARY KEY` and `UNIQUE` constraints, skipping `INTEGER PRIMARY KEY`, `DESC`,
+non-`BINARY` `COLLATE`, expressions, and `WITHOUT ROWID`) and walk the table otherwise; no
+persistent index, copy or live-store cache is created.
 `rowIdsByPrefix` performs UTF-8 byte-range seeks over leading `TEXT` index columns; modern Cursor
-reads use exact/prefix seeks on `cursorDiskKV.key` when indexed and fall back to a single table pass
-otherwise.
+scans and reads use exact/prefix seeks on `cursorDiskKV.key`, legacy `ItemTable.key`, and persisted
+`meta.key`/`blobs.id` when indexed and fall back to a single table pass otherwise.
 Cursor ordering and OpenCode SQL sorting can buffer
 a selected session's rows, so database adapters do not promise JSONL's bounded streaming memory.
 Virtual, generated-column, encrypted and WITHOUT ROWID stores are explicitly unsupported.
@@ -587,11 +602,12 @@ The [stream performance experiment](performance.md) compares each removed forwar
 ## Portable platform seams
 
 [src/shared/platform](../src/shared/platform) owns the only platform boundary in the package.
-Seven internal specifiers (`#fs`, `#path`, `#bytes`, `#os`, `#env`, `#crypto`, `#brotli`) are declared once in
-package.json#imports and resolved per condition.
-Node arms delegate to the builtins this package always used; browser arms implement the same shapes
+Eight internal specifiers (`#brotli`, `#bytes`, `#crypto`, `#env`, `#fs`, `#os`, `#path`, `#zstd`) are
+declared once in package.json#imports and resolved per condition.
+Node arms delegate to the builtins this package uses (including native `node:zlib` Brotli and
+Zstandard decompression when supported); browser arms implement the same shapes
 over Blob, a POSIX path subset, a maintained Buffer implementation, a synthetic home, an empty
-environment and @noble/hashes SHA-256.
+environment, @noble/hashes SHA-256 and `fzstd` fallback.
 Providers, mapping, decoding and projections import the seam rather than a builtin, so one parser
 graph runs on both platforms without a platform branch in discovery, failure boundaries or schema.
 [tools/policy.ts](../tools/policy.ts) enforces arm pairing, forbids builtins inside browser arms and

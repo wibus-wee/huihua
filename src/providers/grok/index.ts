@@ -99,15 +99,22 @@ export const grokProvider = {
   ...provider,
   async* scan(options: ScanOptions = {}) {
     const explicit = new Set(options.roots?.grok?.map(path => resolve(path)))
+    const batch: string[] = []
     for await (const path of files(providerRoots(options), p => ['updates.jsonl', 'chat_history.jsonl'].includes(basename(p)), options, 'grok')) {
       if (typeof path !== 'string') {
+        if (batch.length > 0)
+          yield* provider.scan({ ...options, roots: { grok: batch.splice(0) } })
         yield path
         continue
       }
       if (basename(path) === 'chat_history.jsonl' && !explicit.has(resolve(path)) && await exists(join(dirname(path), 'updates.jsonl')))
         continue
-      yield* provider.scan({ ...options, roots: { grok: [path] } })
+      batch.push(path)
+      if (batch.length >= 32)
+        yield* provider.scan({ ...options, roots: { grok: batch.splice(0) } })
     }
+    if (batch.length > 0)
+      yield* provider.scan({ ...options, roots: { grok: batch } })
   },
 }
 function providerRoots(options: ScanOptions) {

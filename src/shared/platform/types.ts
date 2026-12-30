@@ -59,3 +59,7 @@ export interface PathSeam {
   resolve: (...parts: string[]) => string
   readonly sep: string
 }
+export type NativeZstdDecompress = (
+  source: AsyncIterable<Uint8Array>,
+  options: { readonly windowLogMax: number },
+) => AsyncGenerator<Uint8Array>

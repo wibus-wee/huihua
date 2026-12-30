@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import process from 'node:process'
 import { it } from 'node:test'
+import * as zlib from 'node:zlib'
 
 import { SessionError, sessions } from '../src/index.ts'
 import { ContentHash, zstdChunks } from '../src/shared/binary.ts'
@@ -84,10 +87,11 @@ void it('XXH64 checksums use published vectors and chunk boundaries', () => {
   }
 })
 void it('zstandard frames stream across byte boundaries and concatenated checksummed frames', async () => {
-  assert.equal(
-    await decompress(Buffer.concat([rawFrame('hello'), rawFrame('world')])),
-    'helloworld',
-  )
+  const combined = Buffer.concat([rawFrame('hello'), rawFrame('world')])
+  assert.equal(await decompress(combined), 'helloworld')
+  const parts: Buffer[] = []
+  for await (const chunk of zstdChunks(singleChunk(combined))) parts.push(chunk)
+  assert.equal(Buffer.concat(parts).toString(), 'helloworld')
 })
 void it('truncated, corrupt-checksum, dictionary and oversized-window frames fail explicitly', async () => {
   const valid = rawFrame('hello')
@@ -235,4 +239,34 @@ void it('small valid high-ratio compressed payloads under the 1 MiB grace floor 
   for await (const chunk of zstdChunks(singleChunk(smallHighRatio)))
     total += chunk.length
   assert.equal(total, 4 * 131072)
+})
+
+void it('native zlib.createZstdDecompress is preferred on Node 22.15+ without importing fzstd', async (t) => {
+  assert.equal(typeof zlib.createZstdDecompress, 'function')
+  const dir = await mkdtemp(join(tmpdir(), 'huihua-zstd-native-'))
+  t.after(async () => rm(dir, { recursive: true, force: true }))
+  const hook = join(dir, 'forbid-fzstd.mjs')
+  await writeFile(hook, `
+    import { registerHooks } from 'node:module';
+    registerHooks({
+      resolve(specifier, context, next) {
+        if (specifier === 'fzstd')
+          throw new Error('fzstd must not be imported when native zlib.createZstdDecompress is available');
+        return next(specifier, context);
+      },
+    });
+  `)
+  const script = join(dir, 'run.ts')
+  await writeFile(script, `
+    import assert from 'node:assert/strict';
+    import { readFile } from 'node:fs/promises';
+    import { sessions } from ${JSON.stringify(resolve('src/index.ts'))};
+    const path = ${JSON.stringify(resolve('fixtures/codex/simple.jsonl.zst'))};
+    const expected = await readFile(${JSON.stringify(resolve('fixtures/codex/simple.jsonl'))}, 'utf8');
+    const scan = await sessions.scan({ providers: ['codex'], roots: { codex: [path] } });
+    assert.equal(scan.refs.length, 1);
+    const session = await sessions.read(scan.refs[0]!);
+    assert.equal(session.records.map(r => r.text ?? '').join(''), expected);
+  `)
+  execFileSync(process.execPath, ['--import', hook, script], { stdio: 'inherit' })
 })

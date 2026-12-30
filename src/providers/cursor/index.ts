@@ -1,5 +1,5 @@
 import { homedir } from '#os'
-import { basename, dirname, join, resolve } from '#path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from '#path'
 
 import { SessionError } from '../../contracts/diagnostic.ts'
 import type { ReadOptions, ScanEvent, ScanOptions } from '../../contracts/provider.ts'
@@ -37,10 +37,18 @@ function roots(options: ScanOptions): readonly string[] {
 }
 const transcriptPath = pathMatcher('**/agent-transcripts/**/*.jsonl')
 const ideDatabasePath = pathMatcher('**/{globalStorage,workspaceStorage}/**/state.vscdb')
+const nonTranscriptProjectDirs = new Set(['terminals', 'agent-tools', 'mcps', 'assets'])
 const cli = jsonlProvider({
   id: 'cursor',
   roots,
   accepts: (path, candidate) => path.endsWith('.jsonl') && (candidate.explicitFile || transcriptPath(path)),
+  descend(path, candidate) {
+    const parent = dirname(path)
+    const grand = dirname(parent)
+    if (basename(grand) === 'projects' && basename(dirname(grand)) === '.cursor' && candidate.roots.includes(grand))
+      return !nonTranscriptProjectDirs.has(basename(path))
+    return true
+  },
   identify({ header, explicitFile }) {
     return explicitFile || header.some((native) => {
       const v = object(native)
@@ -166,20 +174,51 @@ async function* scanDatabase(
       return
     }
     let found = false
-    for await (const row of db.rows('cursorDiskKV')) {
-      if (typeof row.key === 'string' && row.key.startsWith('composerData:')) {
-        found = true
-        yield { type: 'ref', ref: ref(row.key.slice(13), payload(row), 'modern') }
+    const kvIndex = db.indexes('cursorDiskKV').find(candidate => candidate.columns[0] === 'key')
+    if (kvIndex !== undefined) {
+      const ids = [...await db.rowIdsByPrefix(kvIndex, 'composerData:')].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      for (const rowid of ids) {
+        const row = await db.rowById('cursorDiskKV', rowid)
+        if (row !== undefined && typeof row.key === 'string' && row.key.startsWith('composerData:')) {
+          found = true
+          yield { type: 'ref', ref: ref(row.key.slice(13), payload(row), 'modern') }
+        }
+      }
+    }
+    else {
+      for await (const row of db.rows('cursorDiskKV')) {
+        if (typeof row.key === 'string' && row.key.startsWith('composerData:')) {
+          found = true
+          yield { type: 'ref', ref: ref(row.key.slice(13), payload(row), 'modern') }
+        }
       }
     }
     if (!found) {
-      for await (const row of db.rows('ItemTable')) {
-        if (row.key === 'composer.composerData') {
-          for (const value of array(object(payload(row)).allComposers)) {
-            const id = string(object(value).composerId)
-            if (id !== undefined) {
-              found = true
-              yield { type: 'ref', ref: ref(id, value, 'legacy') }
+      const itemIndex = db.indexes('ItemTable').find(candidate => candidate.columns[0] === 'key')
+      if (itemIndex !== undefined) {
+        const ids = [...await db.rowIds(itemIndex, ['composer.composerData'])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+        for (const rowid of ids) {
+          const row = await db.rowById('ItemTable', rowid)
+          if (row !== undefined && row.key === 'composer.composerData') {
+            for (const value of array(object(payload(row)).allComposers)) {
+              const id = string(object(value).composerId)
+              if (id !== undefined) {
+                found = true
+                yield { type: 'ref', ref: ref(id, value, 'legacy') }
+              }
+            }
+          }
+        }
+      }
+      else {
+        for await (const row of db.rows('ItemTable')) {
+          if (row.key === 'composer.composerData') {
+            for (const value of array(object(payload(row)).allComposers)) {
+              const id = string(object(value).composerId)
+              if (id !== undefined) {
+                found = true
+                yield { type: 'ref', ref: ref(id, value, 'legacy') }
+              }
             }
           }
         }
@@ -269,10 +308,20 @@ async function openCursor(ref: SessionRef, options: ReadOptions = {}) {
         }
       }
       else {
-        for await (const candidate of db.rows('ItemTable')) {
-          if (candidate.key === 'composer.composerData') {
-            row = candidate
-            break
+        const itemIndex = db.indexes('ItemTable').find(candidate => candidate.columns[0] === 'key')
+        if (itemIndex !== undefined) {
+          const ids = await db.rowIds(itemIndex, ['composer.composerData'])
+          if (ids.length > 0) {
+            const firstId = ids.reduce((min, candidate) => (candidate < min ? candidate : min))
+            row = await db.rowById('ItemTable', firstId)
+          }
+        }
+        else {
+          for await (const candidate of db.rows('ItemTable')) {
+            if (candidate.key === 'composer.composerData') {
+              row = candidate
+              break
+            }
           }
         }
       }
@@ -463,7 +512,24 @@ export const cursorProvider = {
           admittedRoots.push(root)
       })
     }
-    for await (const path of files(admittedRoots, accepts, options, 'cursor')) {
+    const uuidDir = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
+    function descend(path: string, root: string): boolean {
+      const rootName = basename(root)
+      if (rootName !== 'acp-sessions' && rootName !== 'chats')
+        return true
+      const rel = relative(root, path)
+      if (rel === '' || isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`))
+        return false
+      const parts = sep === '/' ? rel.split('/') : rel.split(sep)
+      if (rootName === 'acp-sessions')
+        return parts.length === 1 && uuidDir.test(parts[0]!)
+      if (parts.length === 1)
+        return true
+      if (parts.length === 2)
+        return uuidDir.test(parts[1]!)
+      return false
+    }
+    for await (const path of files(admittedRoots, accepts, options, 'cursor', descend)) {
       if (typeof path !== 'string') {
         yield path
         continue

@@ -47,6 +47,8 @@ const desktopPath = pathMatcher('**/local_*/.claude/projects/**/*.{jsonl,ndjson}
 const insideRoot = pathMatcher('**')
 const subagentRequestRecordTypes = new Set(['api-request-shape', 'api-request-blob', 'api-request'])
 function desktopDirectory(path: string): string | undefined {
+  if (!path.includes('local_'))
+    return undefined
   let directory = dirname(path)
   while (dirname(directory) !== directory) {
     if (basename(directory).startsWith('local_') && desktopPath(path, dirname(directory)))
@@ -69,14 +71,39 @@ const claude = jsonlProvider({
       return false
     if (candidate.explicitFile)
       return true
-    const desktop = candidate.roots.find(root => basename(root) === 'local-agent-mode-sessions')
-    if (desktop !== undefined && insideRoot(path, desktop))
-      return desktopPath(path, desktop)
+    if (path.includes('local-agent-mode-sessions')) {
+      const desktop = candidate.roots.find(root => basename(root) === 'local-agent-mode-sessions')
+      if (desktop !== undefined && insideRoot(path, desktop))
+        return desktopPath(path, desktop)
+    }
     return basename(path) !== 'journal.jsonl'
+  },
+  descend(path, candidate) {
+    if (!path.includes('local_'))
+      return true
+    const desktop = candidate.roots.find(root => basename(root) === 'local-agent-mode-sessions')
+    if (desktop === undefined || !insideRoot(path, desktop))
+      return true
+    const name = basename(path)
+    const parent = dirname(path)
+    const parentName = basename(parent)
+    if (parentName.startsWith('local_'))
+      return name === '.claude'
+    if (parentName === '.claude' && basename(dirname(parent)).startsWith('local_'))
+      return name === 'projects'
+    return true
   },
   identify({ header, explicitFile }) {
     return explicitFile || header.some(record => typeof object(record).sessionId === 'string') ? {} : false
   },
+  headerFilter: bytes => bytes.includes('sessionId')
+    || bytes.includes('cwd')
+    || bytes.includes('gitBranch')
+    || bytes.includes('timestamp')
+    || bytes.includes('custom-title')
+    || bytes.includes('cliSessionId')
+    || bytes.includes('agentType')
+    || bytes.includes('\\u'),
   metadataFiles(path) {
     const local = desktopDirectory(path)
     const subagent = subagentMetadataPath(path)

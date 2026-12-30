@@ -13,6 +13,9 @@ import type {
 } from './contracts/provider.ts'
 import { positiveLimit, scanFailure } from './contracts/provider.ts'
 import type { OpenSession, SessionFrame, SessionRef } from './contracts/session.ts'
+
+const enCollator = new Intl.Collator('en')
+
 /** Consumer-owned provider composition; no builtin identities or parsers belong here. */
 export class SessionRegistry {
   readonly #providers = new Map<string, SessionProvider>()
@@ -79,19 +82,69 @@ export class SessionRegistry {
   }
 
   async scan(options: ScanOptions = {}): Promise<ScanResult> {
+    options.signal?.throwIfAborted()
+    positiveLimit(options.headerBytes, 65536)
+    const selected
+      = options.providers === undefined
+        ? this.providers()
+        : Array.from(new Set(options.providers), id => this.require(id))
     const refs: SessionRef[] = []
     const failures: ScanFailure[] = []
-    for await (const event of this.scanStream(options)) {
-      if (event.type === 'ref')
-        refs.push(event.ref)
-      else
-        failures.push(event.failure)
+    const seen = new Set<string>()
+    if (selected.length <= 1) {
+      for await (const event of this.scanStream(options)) {
+        if (event.type === 'ref')
+          refs.push(event.ref)
+        else
+          failures.push(event.failure)
+      }
     }
-    refs.sort((a, b) =>
-      `${a.provider}\0${a.source.path}\0${a.id}`.localeCompare(
-        `${b.provider}\0${b.source.path}\0${b.id}`,
-        'en',
-      ))
+    else {
+      const settled = await Promise.allSettled(
+        selected.map(async (provider) => {
+          const events: ScanEvent[] = []
+          try {
+            for await (const event of provider.scan(options)) {
+              options.signal?.throwIfAborted()
+              events.push(event)
+            }
+            options.signal?.throwIfAborted()
+          }
+          catch (error) {
+            options.signal?.throwIfAborted()
+            events.push({ type: 'failure', failure: scanFailure(provider.id, error) })
+          }
+          return events
+        }),
+      )
+      options.signal?.throwIfAborted()
+      for (const result of settled) {
+        if (result.status === 'rejected')
+          throw result.reason
+      }
+      for (const result of settled) {
+        if (result.status !== 'fulfilled')
+          continue
+        for (const event of result.value) {
+          if (event.type === 'ref') {
+            const key = JSON.stringify([event.ref.provider, event.ref.source])
+            if (seen.has(key))
+              continue
+            seen.add(key)
+            refs.push(event.ref)
+          }
+          else {
+            failures.push(event.failure)
+          }
+        }
+      }
+    }
+    if (refs.length > 1) {
+      const keyed = refs.map(ref => ({ ref, key: `${ref.provider}\0${ref.source.path}\0${ref.id}` }))
+      keyed.sort((a, b) => enCollator.compare(a.key, b.key))
+      for (let i = 0; i < keyed.length; i++)
+        refs[i] = keyed[i]!.ref
+    }
     return { refs, failures }
   }
 

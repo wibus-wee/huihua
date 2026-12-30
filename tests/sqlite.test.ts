@@ -1045,3 +1045,44 @@ void it('indexed modern Cursor sessions parse identically to unindexed cursorDis
     )
   }
 })
+
+void it('Cursor scan avoids full table scans on indexed cursorDiskKV, ItemTable, and persisted blobs', async (t) => {
+  const root = await directory(t)
+  const idePath = join(root, 'state.vscdb')
+  const ideDb = new DatabaseSync(idePath)
+  ideDb.exec(`
+    CREATE TABLE cursorDiskKV(key TEXT PRIMARY KEY, value TEXT);
+    INSERT INTO cursorDiskKV VALUES
+      ('composerData:c-1', '{"name":"first","createdAt":1767225600000}'),
+      ('composerData:c-2', '{"name":"second","createdAt":1767225601000}'),
+      ('bubbleId:c-1:b1', '{"type":1,"text":"one"}'),
+      ('bubbleId:c-2:b1', '{"type":1,"text":"two"}');
+  `)
+  ideDb.close()
+
+  const legacyPath = join(root, 'legacy.vscdb')
+  const legacyDb = new DatabaseSync(legacyPath)
+  legacyDb.exec(`
+    CREATE TABLE ItemTable(key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB);
+    INSERT INTO ItemTable VALUES
+      ('unrelated.key', '{"x":1}'),
+      ('composer.composerData', '{"allComposers":[{"composerId":"legacy-1","name":"legacy"}]}');
+  `)
+  legacyDb.close()
+
+  const rowsMock = t.mock.method(SqliteReader.prototype, 'rows')
+  const modernScan = await sessions.scan({ providers: ['cursor'], roots: { cursor: [idePath] } })
+  assert.deepEqual(modernScan.refs.map(r => r.id), ['c-1', 'c-2'])
+  assert.equal(rowsMock.mock.calls.filter(call => call.arguments[0] === 'cursorDiskKV').length, 0)
+
+  rowsMock.mock.resetCalls()
+  const legacyScan = await sessions.scan({ providers: ['cursor'], roots: { cursor: [legacyPath] } })
+  assert.deepEqual(legacyScan.refs.map(r => r.id), ['legacy-1'])
+  assert.equal(rowsMock.mock.calls.filter(call => call.arguments[0] === 'ItemTable').length, 0)
+
+  rowsMock.mock.resetCalls()
+  const persistedPath = resolve('fixtures/cursor/persisted/acp-sessions/11111111-1111-1111-1111-111111111111/store.db')
+  const persistedScan = await sessions.scan({ providers: ['cursor'], roots: { cursor: [persistedPath] } })
+  assert.equal(persistedScan.refs.length, 1)
+  assert.equal(rowsMock.mock.calls.filter(call => call.arguments[0] === 'meta' || call.arguments[0] === 'blobs').length, 0)
+})

@@ -474,6 +474,8 @@ export interface JsonlAdapter {
   accepts?: (path: string, candidate: JsonlCandidate) => boolean
   /** Optional directory-pruning predicate for discovery traversal. */
   descend?: (path: string, candidate: JsonlCandidate) => boolean
+  /** Optional discovery-only raw line prefilter before UTF-8/JSON decoding inside header(). */
+  headerFilter?: (bytes: Buffer, hasRecord: boolean) => boolean
   /** Discovery only: false rejects a candidate; identity overrides provisional metadata. */
   identify?: (input: JsonlCandidate & {
     readonly header: readonly unknown[]
@@ -729,24 +731,48 @@ export function jsonlProvider(adapter: JsonlAdapter): SessionProvider & {
         readonly metadata: unknown[]
         readonly rejected?: Extract<ScanEvent, { type: 'failure' }>
       }
+      interface CompanionRead {
+        readonly hasNative: boolean
+        readonly native: unknown
+        readonly rejected: Extract<ScanEvent, { type: 'failure' }> | undefined
+      }
+      const companionCache = new Map<string, Promise<CompanionRead>>()
+      const readCompanion = async (companion: string): Promise<CompanionRead> => {
+        let cached = companionCache.get(companion)
+        if (cached === undefined) {
+          cached = (async (): Promise<CompanionRead> => {
+            let hasNative = false
+            let native: unknown
+            let rejected: Extract<ScanEvent, { type: 'failure' }> | undefined
+            for await (const event of scanSource(adapter.id, { path: companion }, options, async function* () {
+              if (await exists(companion)) {
+                native = (await readJson(companion, headerLimit, true, options.signal)).native
+                hasNative = true
+              }
+            })) {
+              if (event.type === 'failure')
+                rejected = event
+            }
+            return { hasNative, native, rejected }
+          })()
+          cached.catch(() => {})
+          companionCache.set(companion, cached)
+        }
+        return cached
+      }
       // Read-only acquisition runs inside a bounded window; emission stays in traversal order.
       async function readAhead(path: string, compressed: boolean): Promise<Reads> {
         const companions = await adapter.metadataFiles?.(path) ?? []
         const metadata: unknown[] = []
         const load = async () => {
           for (const companion of companions) {
-            let rejected: Extract<ScanEvent, { type: 'failure' }> | undefined
-            for await (const event of scanSource(adapter.id, { path: companion }, options, async function* () {
-              if (await exists(companion))
-                metadata.push((await readJson(companion, headerLimit, true, options.signal)).native)
-            })) {
-              if (event.type === 'failure')
-                rejected = event
-            }
-            if (rejected !== undefined)
-              return { records: [], metadata, rejected }
+            const loaded = await readCompanion(companion)
+            if (loaded.rejected !== undefined)
+              return { records: [], metadata, rejected: loaded.rejected }
+            if (loaded.hasNative)
+              metadata.push(loaded.native)
           }
-          return { records: await header(path, compressed, options.headerBytes, options.signal), metadata }
+          return { records: await header(path, compressed, options.headerBytes, options.signal, adapter.headerFilter), metadata }
         }
         try {
           return await load()
@@ -772,6 +798,7 @@ export function jsonlProvider(adapter: JsonlAdapter): SessionProvider & {
         async value => typeof value === 'string'
           ? readAhead(value, /\.jsonl\.zstd?$/.test(value))
           : { records: [], metadata: [] },
+        32,
       )) {
         const path = item.value
         if (typeof path !== 'string') {

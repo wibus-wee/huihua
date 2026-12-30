@@ -6,8 +6,13 @@ import { isAbsolute, join, relative, resolve, sep } from '#path'
 import { SessionError } from '../contracts/diagnostic.ts'
 import type { ScanEvent, ScanOptions } from '../contracts/provider.ts'
 import { positiveLimit, scanFailure } from '../contracts/provider.ts'
+import type { DirectoryEntry, StatFacts } from './platform/types.ts'
 
 export { positiveLimit }
+
+const enCollator = new Intl.Collator('en')
+const MAX_CONCURRENT_TRAVERSAL_IO = 16
+const MAX_PREFETCHED_DIRS = 32
 
 /** Match a native pathname against fixed provider globs, optionally within a scan root. */
 export function pathMatcher(patterns: string | readonly string[]): (path: string, root?: string) => boolean {
@@ -88,63 +93,148 @@ export async function* files(
   if (provider !== undefined)
     positiveLimit(options.headerBytes, 65536)
   const seen = new Set<string>()
-  async function* visit(path: string, root: string, kind?: 'file' | 'directory'): AsyncGenerator<string | Extract<ScanEvent, { type: 'failure' }>> {
-    signal?.throwIfAborted()
-    let isFile: boolean
-    let isDirectory: boolean
-    if (kind === undefined) {
-      let info
+  let active = 0
+  let closed = false
+  let prefetchedDirs = 0
+  const waiters: (() => void)[] = []
+  type Outcome<T> = { readonly ok: true, readonly value: T } | { readonly ok: false, readonly error: unknown }
+  const runLimited = async <T>(task: () => Promise<T>): Promise<Outcome<T>> => {
+    const start = async (): Promise<Outcome<T>> => {
+      if (closed || signal?.aborted)
+        return { ok: false, error: signal?.reason }
+      active++
       try {
-        info = await fs.stat(path)
+        return { ok: true, value: await task() }
       }
       catch (error) {
-        signal?.throwIfAborted()
-        if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT')
-          return
-        if (provider === undefined)
-          ioError(error, path)
-        yield { type: 'failure', failure: scanFailure(provider, ioErrorOf(error, path), { path }) }
-        return
+        return { ok: false, error }
       }
-      isFile = info.isFile
-      isDirectory = info.isDirectory
-    }
-    else {
-      isFile = kind === 'file'
-      isDirectory = kind === 'directory'
-    }
-    if (isFile) {
-      if (accepts(path) && !seen.has(path)) {
-        seen.add(path)
-        yield path
+      finally {
+        active--
+        const wake = waiters.shift()
+        if (wake !== undefined)
+          wake()
       }
-      return
     }
-    if (!isDirectory)
-      return
-    if (kind === 'directory' && descend !== undefined && !descend(path, root))
-      return
-    let entries
-    try {
-      entries = await fs.readdir(path)
+    if (active < MAX_CONCURRENT_TRAVERSAL_IO)
+      return start()
+    return new Promise<Outcome<T>>((resolveWait) => {
+      waiters.push(() => {
+        void start().then(resolveWait)
+      })
+    })
+  }
+  const prefetchReaddir = async (path: string): Promise<Outcome<readonly DirectoryEntry[]>> =>
+    runLimited(async () => fs.readdir(path))
+
+  async function* visitDir(
+    path: string,
+    root: string,
+    entries: readonly DirectoryEntry[],
+  ): AsyncGenerator<string | Extract<ScanEvent, { type: 'failure' }>> {
+    interface Child {
+      readonly name: string
+      readonly path: string
+      readonly isDir: boolean
     }
-    catch (error) {
+    const children: Child[] = []
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        const childPath = join(path, entry.name)
+        if (descend === undefined || descend(childPath, root))
+          children.push({ name: entry.name, path: childPath, isDir: true })
+      }
+      else if (entry.isFile()) {
+        const childPath = join(path, entry.name)
+        if (accepts(childPath))
+          children.push({ name: entry.name, path: childPath, isDir: false })
+      }
+    }
+    if (children.length === 0)
+      return
+    if (children.length > 1)
+      children.sort((a, b) => enCollator.compare(a.name, b.name))
+    const pendingDirs = new Map<string, Promise<Outcome<readonly DirectoryEntry[]>>>()
+    for (const child of children) {
+      if (!child.isDir || prefetchedDirs >= MAX_PREFETCHED_DIRS)
+        continue
+      prefetchedDirs++
+      pendingDirs.set(child.path, prefetchReaddir(child.path))
+    }
+    for (const child of children) {
       signal?.throwIfAborted()
-      if (provider === undefined)
-        ioError(error, path)
-      yield { type: 'failure', failure: scanFailure(provider, ioErrorOf(error, path), { path }) }
-      return
-    }
-    for (const entry of [...entries].sort((a, b) =>
-      a.name.localeCompare(b.name, 'en'))) {
-      if (entry.isDirectory())
-        yield* visit(join(path, entry.name), root, 'directory')
-      else if (entry.isFile())
-        yield* visit(join(path, entry.name), root, 'file')
+      if (!child.isDir) {
+        if (!seen.has(child.path)) {
+          seen.add(child.path)
+          yield child.path
+        }
+        continue
+      }
+      const prefetched = pendingDirs.get(child.path)
+      let outcome: Outcome<readonly DirectoryEntry[]>
+      if (prefetched !== undefined) {
+        pendingDirs.delete(child.path)
+        prefetchedDirs--
+        outcome = await prefetched
+      }
+      else {
+        outcome = await prefetchReaddir(child.path)
+      }
+      signal?.throwIfAborted()
+      if (!outcome.ok) {
+        if (provider === undefined)
+          ioError(outcome.error, child.path)
+        yield { type: 'failure', failure: scanFailure(provider, ioErrorOf(outcome.error, child.path), { path: child.path }) }
+        continue
+      }
+      yield* visitDir(child.path, root, outcome.value)
     }
   }
-  for (const root of roots) {
-    const resolved = resolve(root)
-    yield* visit(resolved, resolved)
+
+  try {
+    const resolvedRoots = roots.map(root => resolve(root))
+    const rootStats: Promise<Outcome<StatFacts>>[] = resolvedRoots.length > 1
+      ? resolvedRoots.map(async root => runLimited(async () => fs.stat(root)))
+      : []
+    for (let i = 0; i < resolvedRoots.length; i++) {
+      signal?.throwIfAborted()
+      const resolved = resolvedRoots[i]!
+      const statOutcome = rootStats[i] !== undefined
+        ? await rootStats[i]!
+        : await runLimited(async () => fs.stat(resolved))
+      signal?.throwIfAborted()
+      if (!statOutcome.ok) {
+        if ((statOutcome.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT')
+          continue
+        if (provider === undefined)
+          ioError(statOutcome.error, resolved)
+        yield { type: 'failure', failure: scanFailure(provider, ioErrorOf(statOutcome.error, resolved), { path: resolved }) }
+        continue
+      }
+      const info = statOutcome.value
+      if (info.isFile) {
+        if (accepts(resolved) && !seen.has(resolved)) {
+          seen.add(resolved)
+          yield resolved
+        }
+        continue
+      }
+      if (!info.isDirectory)
+        continue
+      const dirOutcome = await prefetchReaddir(resolved)
+      signal?.throwIfAborted()
+      if (!dirOutcome.ok) {
+        if (provider === undefined)
+          ioError(dirOutcome.error, resolved)
+        yield { type: 'failure', failure: scanFailure(provider, ioErrorOf(dirOutcome.error, resolved), { path: resolved }) }
+        continue
+      }
+      yield* visitDir(resolved, resolved, dirOutcome.value)
+    }
+  }
+  finally {
+    closed = true
+    while (waiters.length > 0)
+      waiters.shift()!()
   }
 }
